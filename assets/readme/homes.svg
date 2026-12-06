@@ -63,7 +63,7 @@
   </g>
   <g font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif">
     <text x="24" y="38" font-size="16" font-weight="700" fill="#fff">The village</text>
-    <text x="24" y="56" font-size="11.5" fill="#d8e2ee">24 homes, one for each repo · a tent grows into a majlis at 5 agent sessions, a fort at 20, a palace at 60</text>
+    <text x="24" y="56" font-size="11.5" fill="#d8e2ee">25 homes, one for each repo · a tent grows into a majlis at 5 agent sessions, a fort at 20, a palace at 60</text>
     <g class="rise" style="animation-delay:0.1s">
         <rect x="16" y="74" width="828" height="32" rx="8" fill="#0b1220" fill-opacity="0.5"/>
         <g transform="translate(40 90)"><path d="M-14 6 V -2 L -7 -10 L 0 -2 L 7 -10 L 14 -2 V 6 Z" fill="#efe6d4"/><path d="M-14 -1 h28" stroke="#b33" stroke-width="1.6"/></g>
@@ -73,69 +73,69 @@
         <rect class="grow" style="animation-delay:0.3s" x="470" y="84" width="140" height="10" rx="5" fill="#e9a35a"/>
         <text x="618" y="94" font-size="11" fill="#d8e2ee">16</text>
         <circle class="dot" cx="652" cy="89" r="4" fill="#f5b942" style="animation-delay:0s"/><circle class="dot" cx="664" cy="89" r="4" fill="#f5b942" style="animation-delay:0.2s"/><circle class="dot" cx="676" cy="89" r="4" fill="#f5b942" style="animation-delay:0.4s"/><circle class="dot" cx="688" cy="89" r="4" fill="#9fb3c8" style="animation-delay:0.6000000000000001s"/><circle class="dot" cx="700" cy="89" r="4" fill="#ef5350" style="animation-delay:0.8s"/>
-        <text x="830" y="94" font-size="10.5" fill="#9fb3c8" text-anchor="end">2 min ago</text></g><g class="rise" style="animation-delay:0.17s">
+        <text x="830" y="94" font-size="10.5" fill="#9fb3c8" text-anchor="end">5 min ago</text></g><g class="rise" style="animation-delay:0.17s">
         <rect x="16" y="112" width="828" height="32" rx="8" fill="#0b1220" fill-opacity="0.5"/>
         <g transform="translate(40 128)"><path d="M-14 6 L -9 -6 Q 0 -10 9 -6 L 14 6 Z" fill="#2a2018"/><path d="M-14 6 h28" stroke="#c8463d" stroke-width="2"/></g>
-        <text x="64" y="132" font-size="12.5" font-weight="600" fill="#fff">smart-parking-project</text>
-        <text x="262" y="132" font-size="11" fill="#b9c6d4">Tent · private</text>
+        <text x="64" y="132" font-size="12.5" font-weight="600" fill="#fff">my_agents</text>
+        <text x="262" y="132" font-size="11" fill="#b9c6d4">Tent · JavaScript</text>
         <rect x="470" y="122" width="140" height="10" rx="5" fill="#ffffff14"/>
         
         <text x="618" y="132" font-size="11" fill="#d8e2ee"></text>
         
-        <text x="830" y="132" font-size="10.5" fill="#9fb3c8" text-anchor="end">6 days ago</text></g><g class="rise" style="animation-delay:0.24000000000000002s">
+        <text x="830" y="132" font-size="10.5" fill="#9fb3c8" text-anchor="end">just now</text></g><g class="rise" style="animation-delay:0.24000000000000002s">
         <rect x="16" y="150" width="828" height="32" rx="8" fill="#0b1220" fill-opacity="0.5"/>
         <g transform="translate(40 166)"><path d="M-14 6 L -9 -6 Q 0 -10 9 -6 L 14 6 Z" fill="#2a2018"/><path d="M-14 6 h28" stroke="#c8463d" stroke-width="2"/></g>
-        <text x="64" y="170" font-size="12.5" font-weight="600" fill="#fff">hiring_studio</text>
-        <text x="262" y="170" font-size="11" fill="#b9c6d4">Tent · JavaScript</text>
+        <text x="64" y="170" font-size="12.5" font-weight="600" fill="#fff">smart-parking-project</text>
+        <text x="262" y="170" font-size="11" fill="#b9c6d4">Tent · private</text>
         <rect x="470" y="160" width="140" height="10" rx="5" fill="#ffffff14"/>
         
         <text x="618" y="170" font-size="11" fill="#d8e2ee"></text>
         
-        <text x="830" y="170" font-size="10.5" fill="#9fb3c8" text-anchor="end">33 days ago</text></g><g class="rise" style="animation-delay:0.31000000000000005s">
+        <text x="830" y="170" font-size="10.5" fill="#9fb3c8" text-anchor="end">6 days ago</text></g><g class="rise" style="animation-delay:0.31000000000000005s">
         <rect x="16" y="188" width="828" height="32" rx="8" fill="#0b1220" fill-opacity="0.5"/>
         <g transform="translate(40 204)"><path d="M-14 6 L -9 -6 Q 0 -10 9 -6 L 14 6 Z" fill="#2a2018"/><path d="M-14 6 h28" stroke="#c8463d" stroke-width="2"/></g>
-        <text x="64" y="208" font-size="12.5" font-weight="600" fill="#fff">gesture_mouse</text>
-        <text x="262" y="208" font-size="11" fill="#b9c6d4">Tent · Python</text>
+        <text x="64" y="208" font-size="12.5" font-weight="600" fill="#fff">hiring_studio</text>
+        <text x="262" y="208" font-size="11" fill="#b9c6d4">Tent · JavaScript</text>
         <rect x="470" y="198" width="140" height="10" rx="5" fill="#ffffff14"/>
         
         <text x="618" y="208" font-size="11" fill="#d8e2ee"></text>
         
-        <text x="830" y="208" font-size="10.5" fill="#9fb3c8" text-anchor="end">40 days ago</text></g><g class="rise" style="animation-delay:0.38s">
+        <text x="830" y="208" font-size="10.5" fill="#9fb3c8" text-anchor="end">33 days ago</text></g><g class="rise" style="animation-delay:0.38s">
         <rect x="16" y="226" width="828" height="32" rx="8" fill="#0b1220" fill-opacity="0.5"/>
         <g transform="translate(40 242)"><path d="M-14 6 L -9 -6 Q 0 -10 9 -6 L 14 6 Z" fill="#2a2018"/><path d="M-14 6 h28" stroke="#c8463d" stroke-width="2"/></g>
-        <text x="64" y="246" font-size="12.5" font-weight="600" fill="#fff">raiyanportfolio</text>
-        <text x="262" y="246" font-size="11" fill="#b9c6d4">Tent · private · TypeScript</text>
+        <text x="64" y="246" font-size="12.5" font-weight="600" fill="#fff">gesture_mouse</text>
+        <text x="262" y="246" font-size="11" fill="#b9c6d4">Tent · Python</text>
         <rect x="470" y="236" width="140" height="10" rx="5" fill="#ffffff14"/>
         
         <text x="618" y="246" font-size="11" fill="#d8e2ee"></text>
         
-        <text x="830" y="246" font-size="10.5" fill="#9fb3c8" text-anchor="end">47 days ago</text></g><g class="rise" style="animation-delay:0.45000000000000007s">
+        <text x="830" y="246" font-size="10.5" fill="#9fb3c8" text-anchor="end">40 days ago</text></g><g class="rise" style="animation-delay:0.45000000000000007s">
         <rect x="16" y="264" width="828" height="32" rx="8" fill="#0b1220" fill-opacity="0.5"/>
         <g transform="translate(40 280)"><path d="M-14 6 L -9 -6 Q 0 -10 9 -6 L 14 6 Z" fill="#2a2018"/><path d="M-14 6 h28" stroke="#c8463d" stroke-width="2"/></g>
-        <text x="64" y="284" font-size="12.5" font-weight="600" fill="#fff">Mr.Valet-Outsource-Attendan…</text>
-        <text x="262" y="284" font-size="11" fill="#b9c6d4">Tent · fork · private · TypeScript</text>
+        <text x="64" y="284" font-size="12.5" font-weight="600" fill="#fff">raiyanportfolio</text>
+        <text x="262" y="284" font-size="11" fill="#b9c6d4">Tent · private · TypeScript</text>
         <rect x="470" y="274" width="140" height="10" rx="5" fill="#ffffff14"/>
         
         <text x="618" y="284" font-size="11" fill="#d8e2ee"></text>
         
-        <text x="830" y="284" font-size="10.5" fill="#9fb3c8" text-anchor="end">49 days ago</text></g><g class="rise" style="animation-delay:0.52s">
+        <text x="830" y="284" font-size="10.5" fill="#9fb3c8" text-anchor="end">47 days ago</text></g><g class="rise" style="animation-delay:0.52s">
         <rect x="16" y="302" width="828" height="32" rx="8" fill="#0b1220" fill-opacity="0.5"/>
         <g transform="translate(40 318)"><path d="M-14 6 L -9 -6 Q 0 -10 9 -6 L 14 6 Z" fill="#2a2018"/><path d="M-14 6 h28" stroke="#c8463d" stroke-width="2"/></g>
-        <text x="64" y="322" font-size="12.5" font-weight="600" fill="#fff">hermes_marketing_agent</text>
-        <text x="262" y="322" font-size="11" fill="#b9c6d4">Tent</text>
+        <text x="64" y="322" font-size="12.5" font-weight="600" fill="#fff">Mr.Valet-Outsource-Attendan…</text>
+        <text x="262" y="322" font-size="11" fill="#b9c6d4">Tent · fork · private · TypeScript</text>
         <rect x="470" y="312" width="140" height="10" rx="5" fill="#ffffff14"/>
         
         <text x="618" y="322" font-size="11" fill="#d8e2ee"></text>
         
-        <text x="830" y="322" font-size="10.5" fill="#9fb3c8" text-anchor="end">151 days ago</text></g><g class="rise" style="animation-delay:0.5900000000000001s">
+        <text x="830" y="322" font-size="10.5" fill="#9fb3c8" text-anchor="end">49 days ago</text></g><g class="rise" style="animation-delay:0.5900000000000001s">
         <rect x="16" y="340" width="828" height="32" rx="8" fill="#0b1220" fill-opacity="0.5"/>
         <g transform="translate(40 356)"><path d="M-14 6 L -9 -6 Q 0 -10 9 -6 L 14 6 Z" fill="#2a2018"/><path d="M-14 6 h28" stroke="#c8463d" stroke-width="2"/></g>
-        <text x="64" y="360" font-size="12.5" font-weight="600" fill="#fff">lawGenius.ai</text>
-        <text x="262" y="360" font-size="11" fill="#b9c6d4">Tent · fork · Python</text>
+        <text x="64" y="360" font-size="12.5" font-weight="600" fill="#fff">hermes_marketing_agent</text>
+        <text x="262" y="360" font-size="11" fill="#b9c6d4">Tent</text>
         <rect x="470" y="350" width="140" height="10" rx="5" fill="#ffffff14"/>
         
         <text x="618" y="360" font-size="11" fill="#d8e2ee"></text>
         
-        <text x="830" y="360" font-size="10.5" fill="#9fb3c8" text-anchor="end">170 days ago</text></g>
+        <text x="830" y="360" font-size="10.5" fill="#9fb3c8" text-anchor="end">151 days ago</text></g>
   </g>
 </svg>
