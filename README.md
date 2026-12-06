@@ -40,6 +40,8 @@ These cards are redrawn from [`data/colony.json`](data/colony.json) every time t
   Click a sheikh and he greets you with *salam*.
 - **The desert is real.** Four places, each on real elevation data: the Empty Quarter, Liwa, Khor Al Adaid and a wadi in the Hajar mountains. The world has a day and night cycle, wind-shaped dunes, camels and horses with proper gaits, and sheikhs who step around each other.
 - **Drawn from real desert camps.** The plants are native Arabian species: arta and rimth bushes, each on its own wind-built sand mound, thmam grass, and lone ghaf and samr trees. The camps have trodden paths to the well, woodsmoke from every hearth, firewood piles, water tanks, and hooded falcons on their perches.
+- **The wind moves the sand.** When it gusts, sand streams off the dune crests in thin veils that glow when you look toward the sun. Each crest has its own gusts.
+- **A camel racing track.** Next to every sand camp is a groomed oval with white rails, a grandstand, a timing tower and a finish line. By day, racing camels gallop round it in their owners' silks with robot jockeys on their backs, kicking up dust. The owners follow in white 4x4s on the road inside the rails. Press **🐪 Race track** to watch: press once for the whole track, and again to stand at the finish line.
 
 ## How it stays live
 

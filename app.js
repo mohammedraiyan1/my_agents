@@ -117,6 +117,14 @@ const plotDist = (s, q) => {
   return d > 0 ? d : 0;
 };
 const SPREAD = 80; // the open ground the camp lies in is this much wider than it was: room to spread out
+// The camel racing track (see placeTrack): its centre in camp coordinates and its size. The ground is graded
+// level in a band round it, the way each home gets a flat pad: the sand between the rails, the road inside
+// them, and room outside for the grandstand.
+let TRACK = null;
+const tracks = {};
+const trackRing = (s, q, tr = TRACK) => Math.hypot(s - tr.s, Math.max(Math.abs(q - tr.q) - tr.Lh, 0)) - tr.R; // signed distance from its centre line
+const trackGrade = (s, q) => { if (!TRACK) return 1e9; const d = trackRing(s, q); return d < 0 ? Math.max(0, -d - TRACK.Wh - 6.7) : Math.max(0, d - TRACK.Wh - 10); };
+const nearTrack = (s, q, m = 0) => !!TRACK && trackGrade(s, q) < m + 1e-3;
 
 // ---- the real ground: open SRTM elevation (AWS Terrain Tiles) round a real spot for each place.
 // The big shapes (mega-dunes, the Hajar's ridges) come from it; the small dunes, ripples and gravel stay
@@ -176,7 +184,7 @@ function duneHeight(x, z) {
 function sandHeight(x, z, s, q) {
   const P = PL, dist = Math.hypot(x, z);
   const e = Math.hypot(q / 280, s / (P.cw + SPREAD + P.cwx * Math.exp(-(((q - P.cwq) / P.cws) ** 2)))); // the valley widens round the camp, room for the homes
-  const plot = plotDist(s, q), flat = Math.min(smooth(0.55, 1.5, e), smooth(1.5, 26, plot));
+  const plot = Math.min(plotDist(s, q), trackGrade(s, q)), flat = Math.min(smooth(0.55, 1.5, e), smooth(1.5, 26, plot));
   const warp = 26 * sn(q * 0.0065, s * 0.0035) + 10 * sn(q * 0.02 + 11.3, s * 0.012 - 4.1) + 3 * sn(q * 0.06, s * 0.05);
   const lambda = 74 * P.lambda;
   let A = 7 + 6 * sn(q * 0.004 + 3.1, s * 0.003) + 3 * sn(q * 0.013 + 5.2, s * 0.009 - 1.7);
@@ -350,6 +358,8 @@ const U = {
   uWet: { value: new THREE.Vector2(-1000, 0) }, // water level, and how far above it the sand is damp
   uPaths: { value: Array.from({ length: 64 }, () => new THREE.Vector4(1e5, 1e5, 1e5, 1e5)) }, // trodden paths: segments x0 z0 x1 z1, world metres
   uPathN: { value: 0 },
+  uTrack: { value: new THREE.Vector4(0, 0, 1, 1) }, // the race track: world centre x and z, half the straight, radius of the bends
+  uTrackB: { value: new THREE.Vector4(1, 0, 0, 0) }, // its half width; w is 1 where there is one
 };
 
 // ---------------------------------------------------------------- GLSL
@@ -411,6 +421,8 @@ uniform vec3 uRockB;
 uniform vec2 uWet;
 uniform vec4 uPaths[64];
 uniform int uPathN;
+uniform vec4 uTrack;
+uniform vec4 uTrackB;
 varying float vTone;
 vec3 hash33(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.xxy + p.yxx) * p.zyx); }
 float hash12(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
@@ -456,6 +468,7 @@ const TERRAIN_NORMAL = /* glsl */ `
 vec3 sandGeoNW = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
 vec3 sandNW = sandGeoNW;
 float ripTone = 0.0, leeK = 0.0, wearK = 0.0;
+float trkK = 0.0, roadK = 0.0, trkDR = 0.0;
 {
   vec2 Wd = vec2(${CW.toFixed(5)}, ${SW.toFixed(5)});
   vec2 Wp = vec2(-Wd.y, Wd.x);
@@ -473,10 +486,24 @@ float ripTone = 0.0, leeK = 0.0, wearK = 0.0;
   float flatness = smoothstep(0.55, 0.85, sandGeoNW.y) * (1.0 - leeK);
   wearK = uRock < 0.5 ? pathWear(vWPos.xz) * (1.0 - smoothstep(90.0, 220.0, camDist)) : 0.0;
   flatness *= 1.0 - wearK; // feet and hooves flatten the ripples
+  vec2 trkG = vec2(0.0);
+  if (uTrackB.w > 0.5) { // the race track: groomed sand between the rails, the asphalt road inside them
+    vec2 tsA = Wd, tqA = Wp, td = vWPos.xz - uTrack.xy;
+    float tu = dot(td, tsA), tv = dot(td, tqA), tx = max(abs(tv) - uTrack.z, 0.0), tl = max(length(vec2(tu, tx)), 1e-3);
+    trkDR = tl - uTrack.w;
+    float Wh = uTrackB.x;
+    trkK = 1.0 - smoothstep(Wh - 0.1, Wh + 0.2, abs(trkDR));
+    roadK = smoothstep(-Wh - 6.5, -Wh - 6.3, trkDR) * (1.0 - smoothstep(-Wh - 2.2, -Wh - 2.0, trkDR));
+    flatness *= 1.0 - max(trkK, roadK);
+    // fine lines raked along it by the harrow after every race
+    float hp = trkDR * 19.0 + 1.6 * vn2(vec2(tv * 0.03, trkDR * 0.4));
+    float hk = trkK * clamp(1.0 - fwidth(hp) * 0.5, 0.0, 1.0) * (1.0 - smoothstep(10.0, 35.0, camDist));
+    trkG = ((tu * tsA + tx * sign(tv) * tqA) / tl) * (0.0045 * 19.0 * cos(hp) * hk);
+  }
   float amp = 0.0105 * aa * flatness * (1.0 - smoothstep(30.0, 90.0, camDist)) * uRipple;
   ripTone = (cos(ph) * 0.6 + 0.4 * cos(2.0 * ph + 1.0)) * clamp(1.0 - fwidth(ph) * 0.25, 0.0, 1.0) * flatness * uRipple * (1.0 - smoothstep(60.0, 160.0, camDist));
   float dfd = cos(ph) + 0.5 * cos(2.0 * ph);
-  vec2 rg = gph * (amp * dfd);
+  vec2 rg = gph * (amp * dfd) + trkG;
   sandNW = normalize(sandGeoNW + vec3(-rg.x, 0.0, -rg.y));
   normal = normalize((viewMatrix * vec4(sandNW, 0.0)).xyz);
 }
@@ -540,6 +567,20 @@ if (uRock < 0.5) {
   if (wearK > 0.0) { // trodden sand: churned, a little darker and greyer, pocked with old footprints
     float pock = vn2(vWPos.xz * 7.0) * 0.6 + vn2(vWPos.xz * 19.0 + 2.0) * 0.4;
     sc = mix(sc, sc * vec3(0.92, 0.89, 0.86) * (0.92 + 0.14 * pock), wearK * 0.55);
+  }
+  if (trkK + roadK > 0.0) {
+    float Wh = uTrackB.x, n1 = vn2(vWPos.xz * 0.7) * 0.5 + vn2(vWPos.xz * 2.9 + 7.0) * 0.5;
+    vec3 tc = mix(uSandA, uSandB, 0.55) * vec3(1.0, 0.93, 0.86) * (0.93 + 0.07 * n1); // groomed sand: even, a little darker and redder
+    float hoof = (1.0 - smoothstep(2.6, 3.9, abs(trkDR))) * (1.0 - smoothstep(4.0, 28.0, camDist));
+    float pk = vn2(vWPos.xz * 5.5) * 0.6 + vn2(vWPos.xz * 14.0 + 3.0) * 0.4;
+    tc *= 1.0 - hoof * 0.16 * smoothstep(0.5, 0.85, pk); // cut up by the hooves where the camels run
+    tc = mix(tc, sc * 1.05, smoothstep(Wh - 1.1, Wh - 0.15, abs(trkDR)) * 0.55); // loose sand thrown up against the rails
+    sc = mix(sc, tc, trkK);
+    vec3 ap = vec3(0.4, 0.345, 0.285) * (0.9 + 0.14 * vn2(vWPos.xz * 2.2)) * (0.95 + 0.1 * vn2(vWPos.xz * 31.0)); // sun-bleached asphalt
+    ap = mix(ap, sc * 0.7, 0.38); // filmed with fine dust
+    float edge = min(trkDR + Wh + 6.4, -Wh - 2.1 - trkDR); // how far in from the road's edge
+    float drift = clamp(smoothstep(0.62, 0.9, vn2(vWPos.xz * 0.3 + 2.0)) * 0.35 + (1.0 - smoothstep(0.0, 0.5, edge)) * 0.85, 0.0, 1.0); // sand blown over the asphalt
+    sc = mix(sc, mix(ap, sc, drift), roadK);
   }
   diffuseColor.rgb = sc;
 }
@@ -677,7 +718,7 @@ const mat = (params, physical = true) => patchShadow(physical ? new THREE.MeshPh
 function makeTerrainMaterial() {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.94, metalness: 0 });
   m.onBeforeCompile = (sh) => {
-    for (const k of ['uHeightTex', 'uHeightRect', 'uKeyDir', 'uHfSteps', 'uLampPos', 'uLampCol', 'uKeyCol', 'uSunDir', 'uSunGlow', 'uSandA', 'uSandB', 'uSparkle', 'uRipple', 'uRock', 'uRockA', 'uRockB', 'uWet', 'uPaths', 'uPathN']) sh.uniforms[k] = U[k];
+    for (const k of ['uHeightTex', 'uHeightRect', 'uKeyDir', 'uHfSteps', 'uLampPos', 'uLampCol', 'uKeyCol', 'uSunDir', 'uSunGlow', 'uSandA', 'uSandB', 'uSparkle', 'uRipple', 'uRock', 'uRockA', 'uRockB', 'uWet', 'uPaths', 'uPathN', 'uTrack', 'uTrackB']) sh.uniforms[k] = U[k];
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float aTone;\nvarying float vTone;\nvarying vec3 vWPos;')
       .replace('#include <project_vertex>', '#include <project_vertex>\n\tvTone = aTone;\n#ifdef USE_INSTANCING\n\tvWPos = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;\n#else\n\tvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\n#endif');
@@ -690,7 +731,7 @@ function makeTerrainMaterial() {
       .replace('#include <fog_fragment>', TERRAIN_FOG);
     if (!LB_PATCHED) sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_end>', LIGHTS_END_FALLBACK);
   };
-  m.customProgramCacheKey = () => 'terrain-v4';
+  m.customProgramCacheKey = () => 'terrain-v5';
   return m;
 }
 
@@ -3297,9 +3338,19 @@ function viewForBot(b) {
   return viewFrom(new THREE.Vector3(p.x, p.y + 0.75, p.z), b.home.rot + b.root.rotation.y, 0.1, 0.95, 0.85, 1.35);
 }
 const cycleIx = {};
+let raceIx = -1;
+function raceView() { // each press: the whole track from above the far rail, then low at the finish line as they come
+  const tr = TRACK; if (!tr) return null;
+  raceIx = (raceIx + 1) % 2;
+  const hs = tr.home;
+  if (raceIx === 0) { const el = 0.5; return viewFrom(new THREE.Vector3(tr.s, 0.5, tr.q), -hs * Math.PI / 2, el, tr.Lh + tr.R + tr.Wh + 4, (tr.R + tr.Wh + 8) * Math.sin(el) + 3, 1.0); }
+  const sH = tr.s + hs * tr.R; // they run +q up the +s straight and -q down the other, so they come at the line heading hs
+  return { pos: campToWorld(sH - hs * (tr.Wh + 1.4), 1.5, tr.q + hs * 16), tgt: campToWorld(sH + hs * 0.6, 0.9, tr.q - hs * 20) }; // inside the inner rail, the stand across the track
+}
 function goView(name) {
   let v = null;
   if (name === 'all') v = viewFor('all');
+  else if (name === 'race') { v = raceView(); if (!v) { toast('There is no race track at this place'); return; } }
   else if (name === 'busiest') v = busyOrder[0] ? viewForHome(busyOrder[0]) : null;
   else { // 'working' or 'waiting': each press moves on to the next bot in that state
     const list = bots.filter((b) => b.status === name);
@@ -3442,6 +3493,7 @@ function scatterLayout(k) {
 let wellGroup = null;
 const WELL = { s: 0, q: 0 };
 function useLayout(k) {
+  TRACK = null;
   if (!homes.length) return;
   const L = scatterLayout(k);
   PADS = [];
@@ -3461,6 +3513,7 @@ function useLayout(k) {
   updatePaths();
   VILLAGE = { s0: s0 - 2, s1: s1 + 2, q0: q0 - 2, q1: q1 + 2 };
   CAMP_C.copy(campToWorld((VILLAGE.s0 + VILLAGE.s1) / 2, 0.6, (VILLAGE.q0 + VILLAGE.q1) / 2));
+  placeTrack(k);
 }
 // Trodden paths: from each tent's door to the well, bending a little on the way, and a few between neighbours.
 function updatePaths() {
@@ -3478,6 +3531,50 @@ function updatePaths() {
   for (let i = 0; i + 1 < Math.min(homes.length, 12); i += 2) add(door(homes[i]), door(homes[i + 1]));
   for (let i = n; i < 64; i++) P[i].set(1e5, 1e5, 1e5, 1e5);
   U.uPathN.value = n;
+}
+// The camel racing track: a stadium-shaped oval on the flat beside the camp, like the training tracks
+// out of every Gulf town (none in the wadi). It goes where it clears every home and the water by a
+// good margin and the ground is already nearly level; the straights run along the valley.
+function stadium(cs, cq, Lh, r, step = 1.5) { // points round it: up the +s straight (+q), over the far bend, back down, round the near one
+  const pts = [], nS = Math.max(2, Math.round((2 * Lh) / step)), nA = Math.max(4, Math.round((Math.PI * r) / step));
+  for (let i = 0; i < nS; i++) pts.push([cs + r, cq - Lh + (2 * Lh * i) / nS]);
+  for (let i = 0; i < nA; i++) { const a = (Math.PI * i) / nA; pts.push([cs + r * Math.cos(a), cq + Lh + r * Math.sin(a)]); }
+  for (let i = 0; i < nS; i++) pts.push([cs - r, cq + Lh - (2 * Lh * i) / nS]);
+  for (let i = 0; i < nA; i++) { const a = Math.PI + (Math.PI * i) / nA; pts.push([cs + r * Math.cos(a), cq - Lh + r * Math.sin(a)]); }
+  return pts;
+}
+function pathOfPts(pts) {
+  const n = pts.length, len = [0];
+  for (let i = 1; i <= n; i++) { const a = pts[i - 1], b = pts[i % n]; len.push(len[i - 1] + Math.hypot(b[0] - a[0], b[1] - a[1])); }
+  return { pts, len, total: len[n] };
+}
+function placeTrack(k) {
+  if (!(k in tracks)) {
+    tracks[k] = null;
+    if (PL.ground !== 'wadi') {
+      const V = VILLAGE, cs = (V.s0 + V.s1) / 2, cq = (V.q0 + V.q1) / 2, size = { Lh: 46, R: 21, Wh: 4.6 }, cands = [];
+      for (let s = -264; s <= 264; s += 12) for (let q = -264; q <= 264; q += 12) cands.push([s, q, Math.hypot(s - cs, q - cq)]);
+      cands.sort((a, b) => a[2] - b[2]);
+      let best = null, tested = 0;
+      for (const [s, q, d] of cands) {
+        const tr = { s, q, ...size };
+        if (PADS.some((p) => trackRing(p.s, p.q, tr) < tr.Wh + 12 + p.r)) continue;
+        const ring = [...stadium(s, q, tr.Lh, tr.R + tr.Wh + 4, 9), ...stadium(s, q, tr.Lh, tr.R - tr.Wh - 7, 9)];
+        if (ring.some(([a, b]) => (PL.sea && b < seaCoast(a) + 12) || (PL.pool && poolDist(a, b, PL.pool) < 2.2))) continue;
+        if ([[0, 0], [1, 1], [1, -1], [-1, 1], [-1, -1]].some(([a, b]) => Math.abs(groundAt(s + a * tr.R, q + b * tr.Lh)) > 6)) continue; // a quick look first
+        let worst = 0;
+        for (const [a, b] of ring) worst = Math.max(worst, Math.abs(groundAt(a, b)));
+        const cost = worst + d * 0.015;
+        if (worst < 6 && (!best || cost < best.cost)) best = { ...tr, cost };
+        if (++tested >= 400) break;
+      }
+      if (best) best.home = cs < best.s ? -1 : 1; // the home straight, with the grandstand and the finish, faces the camp
+      tracks[k] = best;
+    }
+  }
+  TRACK = tracks[k];
+  if (TRACK) { const w = campToWorld(TRACK.s, 0, TRACK.q); U.uTrack.value.set(w.x, w.z, TRACK.Lh, TRACK.R); U.uTrackB.value.set(TRACK.Wh, 0, 0, 1); }
+  else U.uTrackB.value.set(1, 0, 0, 0);
 }
 // The well by the busiest home: stone ring, water, a pulley frame, a fire pit beside it.
 function buildWell() {
@@ -3655,11 +3752,14 @@ function initLifeMaterials() {
 // ---- four-legged animals. Real sizes in metres, scaled down with the rest of the camp.
 // Bones: 0 root, 1 body, 2 neck, 3 head, 4 tail, 5-8 upper legs (FL FR HL HR), 9-12 lower legs.
 const LIFE_K = 0.77;
+const RACE_SILKS = ['#c62828', '#1565c0', '#2e7d32', '#f9a825', '#6a1b9a', '#00838f', '#ef6c00'];
+const RACE_CAPS = ['#ffffff', '#ffd54f', '#ffffff', '#1a237e', '#ffffff', '#ffeb3b', '#212121'];
 const QUADS = {
   camel: {
     bodyY: 1.42, hips: [[0.15, -0.3, 0.6], [-0.15, -0.3, 0.6], [0.14, -0.3, -0.62], [-0.14, -0.3, -0.62]], upLen: 0.56, hock: 0.1,
     neckAt: [0, 0.18, 0.86], headAt: [0, 0.4, 1.0], tailAt: [0, 0.16, -0.9], speed: 1.25, stride: 1.5, swing: 0.32, knee: 0.75, bob: 0.03, roll: 0.07, nod: 0.09, duty: 0.64,
     gait: [0, 0.5, 0, 0.5], neckRest: 0, neckGraze: 0.6, neckSit: -0.55, sitY: 0.47, sitUp: [-1.38, -1.38, 1.52, 1.52], sitLo: [2.98, 2.98, -2.98, -2.98], mat: 'wool',
+    run: { stride: 3.6, duty: 0.32, gait: [0.6, 0.5, 0, 0.1], knee: 1.0, bob: 0.07, roll: 0.025, nod: 0.14 }, // the racing gallop
     build(c, P, v) {
       const B = c.body, L = c.legs, pad = c.pad, dark = c.tuft;
       // the torso, one piece: small high hindquarters, a tucked flank, a deep chest, and the hump grown out of the back
@@ -3671,7 +3771,7 @@ const QUADS = {
       const W = (t) => tW(Z(t)), Top = (t) => tT(Z(t)) + hump(Z(t)), Bot = (t) => tB(Z(t));
       P.push({ bone: 1, color: B, geo: loft([V3(0, 0, zB), V3(0, 0, zF)], W, Top, Bot, { segs: 44, rs: 22, e: 2.2, narrow: (t) => 0.1 * hump(Z(t)) / 0.28 }) });
       P.push({ bone: 1, color: pad, geo: ell(0.11, 0.05, 0.14, 0, -0.42, 0.38) }); // the chest pad it kneels on
-      if (!v.saddle) P.push({ bone: 1, color: c.hump, geo: ell(0.12, 0.05, 0.26, 0, tT(-0.04) + hump(-0.04) - 0.025, -0.04) }); // shaggier hair on top of the hump
+      if (!v.saddle && !v.race) P.push({ bone: 1, color: c.hump, geo: ell(0.12, 0.05, 0.26, 0, tT(-0.04) + hump(-0.04) - 0.025, -0.04) }); // shaggier hair on top of the hump
       for (const sx of [-1, 1]) {
         P.push({ bone: 1, color: B, geo: ell(0.085, 0.26, 0.15, sx * 0.17, -0.24, 0.6, -0.15) }); // shoulder over the foreleg
         P.push({ bone: 1, color: B, geo: ell(0.085, 0.18, 0.16, sx * 0.14, -0.14, -0.6, 0.1) }); // thigh
@@ -3688,6 +3788,20 @@ const QUADS = {
           P.push({ bone: 1, color: '#8a6a3a', geo: place(new THREE.BoxGeometry(0.07, 0.24, 0.26), sx * 0.355, 0.04, -0.05, 0, 0, sx * 0.06) }, { bone: 1, color: '#6a4e2a', geo: place(new THREE.BoxGeometry(0.075, 0.07, 0.265), sx * 0.355, 0.13, -0.05, 0, 0, sx * 0.06) }); // woven saddle bags and their flaps
           for (let k = 0; k < 3; k++) P.push({ bone: 1, color: k === 1 ? '#c9a046' : cl, geo: ell(0.012, 0.035, 0.012, sx * 0.335, -0.08, -0.13 + k * 0.08) }); // tassels
         }
+      }
+      if (v.race) { // racing silks over the back, a white number cloth each side, and the robot jockey strapped on behind the hump
+        const silk = RACE_SILKS[(v.k || 0) % RACE_SILKS.length], cap = RACE_CAPS[(v.k || 0) % RACE_CAPS.length];
+        const z0 = -0.68, z1 = 0.32, Zs = (t) => lerp(z0, z1, t), nr = (t) => 0.1 * hump(Zs(t)) / 0.28;
+        P.push({ bone: 1, color: silk, geo: loft([V3(0, 0, z0), V3(0, 0, z1)], (t) => tW(Zs(t)) + 0.014, (t) => tT(Zs(t)) + hump(Zs(t)) + 0.014, () => 0.02, { segs: 26, rs: 22, e: 2.2, narrow: nr }) });
+        for (const sx of [-1, 1]) P.push({ bone: 1, color: '#f3f1ea', geo: ell(0.012, 0.085, 0.12, sx * 0.305, 0.12, -0.22) }, { bone: 1, color: '#1d1d1f', geo: ell(0.006, 0.05, 0.016, sx * 0.315, 0.12, -0.22) });
+        const zj = -0.44, yj = tT(zj) + hump(zj) + 0.014; // its saddle, just behind the hump
+        P.push({ bone: 1, color: '#3a2a1e', geo: ell(0.12, 0.03, 0.11, 0, yj, zj) });
+        P.push({ bone: 1, color: silk, geo: place(new THREE.BoxGeometry(0.13, 0.19, 0.09), 0, yj + 0.12, zj - 0.01, 0, 0.1, 0) }); // the jockey's body, in the owner's silks
+        P.push({ bone: 1, color: cap, geo: place(new THREE.BoxGeometry(0.14, 0.035, 0.095), 0, yj + 0.17, zj - 0.005, 0, 0.1, 0) }); // a band across its shoulders
+        for (const sx of [-1, 1]) P.push({ bone: 1, color: '#e8e8e4', geo: place(new THREE.BoxGeometry(0.035, 0.11, 0.05), sx * 0.085, yj + 0.035, zj + 0.03, 0, 0.5, 0) }); // little legs either side of the saddle
+        P.push({ bone: 1, color: '#c8c8c4', geo: place(new THREE.BoxGeometry(0.075, 0.075, 0.075), 0, yj + 0.25, zj - 0.005) }); // its head: a box of electronics
+        P.push({ bone: 1, color: cap, geo: ell(0.048, 0.03, 0.048, 0, yj + 0.29, zj - 0.005) }, { bone: 1, color: cap, geo: ell(0.035, 0.007, 0.03, 0, yj + 0.282, zj + 0.04) }); // the cap and its peak
+        P.push({ bone: 1, color: '#202020', geo: sweep([V3(-0.045, yj + 0.2, zj - 0.04), V3(-0.055, yj + 0.38, zj - 0.08), V3(-0.06, yj + 0.5, zj - 0.12)], 0.0035, 4) }); // the radio aerial its owner steers it by
       }
       // the neck: a long U, deep and heavy at the chest, thin up by the head
       const nW = keys([[0, 0.17], [0.22, 0.15], [0.45, 0.1], [0.7, 0.082], [1, 0.075]]), nT = keys([[0, 0.17], [0.22, 0.15], [0.5, 0.09], [0.75, 0.08], [1, 0.08]]), nB = keys([[0, 0.2], [0.22, 0.22], [0.5, 0.12], [0.75, 0.1], [1, 0.1]]);
@@ -3854,7 +3968,7 @@ function buildQuad(kind, rr, v = {}) {
   neck.add(head); head.position.set(...S.headAt);
   body.add(tail); tail.position.set(...S.tailAt);
   for (let i = 0; i < 4; i++) { const up = bones[5 + i], lo = bones[9 + i]; body.add(up); up.position.set(...S.hips[i]); up.add(lo); lo.position.set(0, -S.upLen, i > 1 ? -(S.hock || 0) : 0); }
-  const ci = S.colors.indexOf(c), key = `v7|${kind}|${ci}|${v.saddle ? 1 : 0}|${v.socks ? 1 : 0}|${v.k || 0}`, parts = [];
+  const ci = S.colors.indexOf(c), key = `v7|${kind}|${ci}|${v.saddle ? 1 : 0}|${v.socks ? 1 : 0}|${v.k || 0}|${v.race ? 1 : 0}`, parts = [];
   if (!skinGeos[key]) S.build(c, parts, v);
   const mesh = rigidSkinned(bones, parts, LM[S.mat], true, key);
   mesh.scale.setScalar(LIFE_K * (v.scale || 1));
@@ -3892,6 +4006,15 @@ function poseQuad(a, dt) {
     roll = -(S.roll || 0) * Math.cos(a.ph - G.duty * Math.PI); // the weight goes over the side whose legs are down
     pitch = 0.012 * Math.sin(a.ph * 2);
     neckX = S.neckRest + (S.nod || 0.06) * Math.sin(a.ph * 2 + 0.6); // the head nods with each step
+  } else if (a.mode === 'run') { // racing: a gallop, the back rocking once a stride, the neck stretched out and pumping
+    const R = S.R || (S.R = { ...S, ...S.run, G: null });
+    a.ph += (dt * Math.PI * 2 * (a.speed || 0)) / (R.stride * (a.sc || 1));
+    const G = R.G || (R.G = gaitGeom(R)), c = a.ph / (Math.PI * 2);
+    for (let i = 0; i < 4; i++) { legPose(R, G, i, frac(c + R.gait[i]), LEGO); up[i] = LEGO.up; lo[i] = LEGO.lo; }
+    bodyY = S.bodyY - G.drop + R.bob * Math.cos(a.ph - 0.6);
+    roll = R.roll * Math.sin(a.ph);
+    pitch = 0.06 * Math.sin(a.ph + 0.8);
+    neckX = S.neckRest + 0.32 + R.nod * Math.sin(a.ph + 1.2);
   } else if (a.mode === 'graze') {
     neckX = S.neckGraze + 0.06 * Math.sin(a.t * 0.7 + a.seed); headX = 0.25; neckY = 0.25 * sn(a.t * 0.15, a.seed);
   } else if (a.mode === 'sit') {
@@ -3918,6 +4041,10 @@ function loopPath(cs, cq, rs, rq, rr, wob = 0.18, n = 96) {
   for (let pass = 0; pass < 3; pass++) for (const p of pts) for (const pd of PADS) {
     const ds = p[0] - pd.s, dq = p[1] - pd.q, d = Math.hypot(ds, dq), need = pd.r + 3.5;
     if (d < need) { const k = d > 0.01 ? need / d : 0; p[0] = pd.s + (d > 0.01 ? ds * k : need); p[1] = pd.q + dq * k; }
+  }
+  if (TRACK) for (const p of pts) { // and round the race track, not over its rails
+    const tr = TRACK, v = clamp(p[1] - tr.q, -tr.Lh, tr.Lh), u = p[0] - tr.s, x = p[1] - tr.q - v, d = Math.hypot(u, x), need = tr.R + tr.Wh + 4;
+    if (d < need) { const k = d > 0.01 ? need / d : 0; p[0] = tr.s + (d > 0.01 ? u * k : need); p[1] = tr.q + v + x * k; }
   }
   for (let pass = 0; pass < 2; pass++) for (let i = 0; i < n; i++) { // and smooth out the kinks that leaves
     const a = pts[(i + n - 1) % n], b = pts[i], c = pts[(i + 1) % n];
@@ -4401,10 +4528,305 @@ function startWindAudio() {
 }
 
 // ---- everything alive in one place, made the first time the place is visited
+// Sand blowing off the dune crests: when the wind gusts, a thin veil of sand streams off each crest and out
+// over its slip face, lit gold when you look toward the sun. The crests are found once per place from the
+// ground itself: near ones from the heightfield, the mega-dunes far out from the dune function.
+const DRIFT_VS = /* glsl */ `
+attribute float aSeed; attribute float aDrop; attribute float aScale;
+uniform float uTime; uniform float uGust; uniform float uPix; uniform float uAspect; uniform float uOpacity; uniform vec3 uSunDir;
+varying float vA; varying vec2 vDir; varying float vGlow; varying float vEl;
+void main() {
+  float es = fract(sin(dot(position.xz, vec2(12.9898, 78.233))) * 43758.5453); // this crest's own gusts
+  float life = fract(uTime * 0.3 / sqrt(aScale) + aSeed);
+  float r1 = fract(aSeed * 91.7), r2 = fract(aSeed * 37.3), r3 = fract(aSeed * 13.1);
+  float gust = clamp(uGust + 0.45 * sin(uTime * 0.23 + es * 40.0) + 0.2 * sin(uTime * 1.1 + es * 17.0), 0.0, 1.6);
+  float gate = smoothstep(0.45, 1.05, gust);
+  float travel = (4.5 + 8.5 * gust) * aScale * life;
+  vec3 p = position;
+  p.x += travel; // camp-local +x is downwind
+  p.z += (r1 - 0.5) * aScale * 7.5 + (r3 - 0.5) * travel * 0.4 + travel * 0.12;
+  p.y += aScale * (0.06 + (0.2 + 0.75 * r2 * r2) * sin(min(life * 1.5, 1.0) * 1.5708)) - min(travel * 0.1, aDrop * 0.6);
+  vec4 mv = modelViewMatrix * vec4(p, 1.0);
+  gl_Position = projectionMatrix * mv;
+  vec4 mw = modelViewMatrix * vec4(p + vec3(0.5, 0.0, 0.06), 1.0);
+  vec3 dv = mw.xyz - mv.xyz;
+  vEl = length(dv.xy) / max(length(dv), 1e-4); // 1 side-on, 0 when the wind blows straight at the camera
+  vec4 p2 = projectionMatrix * mw;
+  vec2 d = p2.xy / p2.w - gl_Position.xy / gl_Position.w; d.x *= uAspect;
+  vDir = normalize(d + vec2(1e-5, 0.0));
+  gl_PointSize = clamp((1.0 + 3.0 * life) * aScale * mix(1.25, 1.0, vEl) * uPix / -mv.z, 0.0, 180.0);
+  float fade = smoothstep(0.0, 0.12, life) * (1.0 - smoothstep(0.45, 1.0, life));
+  vA = uOpacity * gate * fade * (0.6 + 0.4 * r2) * smoothstep(4.0, 14.0, -mv.z) * (1.0 - smoothstep(900.0, 1500.0, -mv.z));
+  vec3 wp = (modelMatrix * vec4(p, 1.0)).xyz;
+  vGlow = pow(max(dot(normalize(wp - cameraPosition), uSunDir), 0.0), 5.0);
+}`;
+const DRIFT_FS = /* glsl */ `
+uniform vec3 uColor; uniform float uNight;
+varying float vA; varying vec2 vDir; varying float vGlow; varying float vEl;
+void main() {
+  vec2 c = gl_PointCoord - 0.5; c.y = -c.y;
+  vec2 r = vec2(dot(c, vDir), dot(c, vec2(-vDir.y, vDir.x)));
+  float g = vGlow * (1.0 - uNight), el = vEl * vEl;
+  float a = exp(-(r.x * r.x * 14.0 + r.y * r.y * mix(14.0, 150.0, el))) * vA * (0.75 + 0.9 * g) * mix(0.35, 1.0, el); // a long thin streak side-on; end-on, a soft haze
+  if (a < 0.002) discard;
+  gl_FragColor = vec4(uColor * (1.0 + 2.4 * g), a);
+}`;
+function findCrests() {
+  const raw = U.uHeightTex.value.image.data, N = HF_N, H = new Float32Array(N * N), F = THREE.DataUtils.fromHalfFloat;
+  for (let i = 0; i < N * N; i++) H[i] = F(raw[i]);
+  const hf = (x, z) => {
+    const gx = ((x + HF_HALF) / (2 * HF_HALF)) * N - 0.5, gz = ((z + HF_HALF) / (2 * HF_HALF)) * N - 0.5;
+    if (gx < 0 || gz < 0 || gx >= N - 1 || gz >= N - 1) return NaN;
+    const i = gx | 0, j = gz | 0, u = gx - i, v = gz - j, o = j * N + i;
+    return lerp(lerp(H[o], H[o + 1], u), lerp(H[o + N], H[o + N + 1], u), v);
+  };
+  const V = VILLAGE, cs = (V.s0 + V.s1) / 2, cq = (V.q0 + V.q1) / 2;
+  const inSea = (s, q) => !!PL.sea && q < seaCoast(s) + 8 && q > seaFar(s) - 8;
+  const wx = (s, q) => s * CW - q * SW, wz = (s, q) => s * SW + q * CW; // camp-local to world
+  const scan = (st, half, get, dropMin, riseMin, keep) => { // a crest: highest along the wind, a gentle rise before it, a steep drop after
+    const n = Math.round((2 * half) / st) + 1, G = new Float32Array(n * n), out = [];
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) G[j * n + i] = get(-half + i * st, -half + j * st);
+    for (let j = 0; j < n; j++) for (let i = 2; i < n - 2; i++) {
+      const o = j * n + i, h = G[o];
+      if (!(h - G[o + 2] > dropMin && h - G[o - 2] > riseMin && h >= G[o - 1] && h >= G[o + 1])) continue;
+      const s = -half + i * st, q = -half + j * st;
+      if (!keep(s, q)) continue;
+      out.push([s, q, h, h - G[o + 2], (h - G[o + 2]) * (1.2 - 0.6 * smooth(60, 420, Math.hypot(s - cs, q - cq)))]);
+    }
+    return out;
+  };
+  const pick = (c, gap, cap) => { // the strongest crests first, spread out along the crest lines
+    c.sort((a, b) => b[4] - a[4]);
+    const out = [];
+    for (const e of c) {
+      if (out.length >= cap) break;
+      if (!out.some((o) => (o[0] - e[0]) ** 2 + (o[1] - e[1]) ** 2 < gap * gap)) out.push(e);
+    }
+    return out;
+  };
+  const near = scan(2.5, 370, (s, q) => hf(wx(s, q), wz(s, q)), 1.0, 0.12, (s, q) => plotDist(s, q) > 18 && !nearTrack(s, q, 6) && !inSea(s, q) && !(PL.pool && poolDist(s, q, PL.pool) < 2));
+  const far = scan(14, 1008, (s, q) => { const x = wx(s, q), z = wz(s, q); return Math.max(Math.abs(x), Math.abs(z)) < HF_HALF - 30 ? NaN : duneHeight(x, z); }, 6, 1, (s, q) => !inSea(s, q));
+  return { near: pick(near, 7, 320), far: pick(far, 26, 150) };
+}
+function buildDrift(g) {
+  const C = findCrests(), em = [...C.near.map((c) => [c[0], c[1], c[2], c[3], 1, 30]), ...C.far.map((c) => [c[0], c[1], c[2], c[3], 3.4, 20])];
+  let n = 0;
+  for (const e of em) n += e[5];
+  const pos = new Float32Array(n * 3), seed = new Float32Array(n), drop = new Float32Array(n), scale = new Float32Array(n);
+  let k = 0;
+  for (const [s, q, y, d, sc, per] of em) {
+    const es = sc * (0.8 + Math.random() * 0.4);
+    for (let j = 0; j < per; j++, k++) { pos[k * 3] = s; pos[k * 3 + 1] = y + 0.05; pos[k * 3 + 2] = q; seed[k] = (j + Math.random() * 0.85) / per; drop[k] = d; scale[k] = es; }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('aSeed', new THREE.BufferAttribute(seed, 1));
+  geo.setAttribute('aDrop', new THREE.BufferAttribute(drop, 1));
+  geo.setAttribute('aScale', new THREE.BufferAttribute(scale, 1));
+  const m = new THREE.ShaderMaterial({
+    uniforms: { uTime: U.uTime, uGust: GUST, uSunDir: U.uSunDir, uNight: U.uNight, uPix: { value: 600 }, uAspect: { value: 1 }, uOpacity: { value: 0.12 }, uColor: { value: new THREE.Color() } },
+    vertexShader: DRIFT_VS, fragmentShader: DRIFT_FS, transparent: true, depthWrite: false,
+  });
+  const pts = new THREE.Points(geo, m);
+  pts.frustumCulled = false; pts.renderOrder = 2;
+  pts.userData.crests = [C.near.length, C.far.length];
+  g.add(pts);
+  return pts;
+}
+function updateDrift(P) {
+  const m = P.material.uniforms, night = U.uNight.value;
+  m.uOpacity.value = 0.065 * (1 - 0.85 * night);
+  m.uColor.value.copy(sandC); // the dust's sand colour, darkened for the night
+  m.uPix.value = (renderer.domElement.height / 2) / Math.tan((camera.fov * Math.PI) / 360);
+  m.uAspect.value = camera.aspect;
+}
+
+// ---- the race track's furniture: white rails both sides, the finish line, a grandstand and timing tower
+let TM = null;
+function trackMaterials() {
+  if (TM) return TM;
+  TM = {
+    rail: mat({ color: '#f1f1ec', roughness: 0.38, metalness: 0.4 }),
+    paint: mat({ color: '#f5f5f2', roughness: 0.22, metalness: 0.15, clearcoat: 1, clearcoatRoughness: 0.06 }), // a white 4x4's paint
+    glass: mat({ color: '#141b20', roughness: 0.06, metalness: 0.5 }),
+    tyre: mat({ color: '#151515', roughness: 0.85 }, false),
+    plaster: mat({ color: '#e6dccb', roughness: 0.9 }, false),
+    seat: mat({ color: '#7a1f2b', roughness: 0.6 }, false),
+    canopy: mat({ color: '#f7f5ef', roughness: 0.55, side: THREE.DoubleSide }, false),
+    steel: mat({ color: '#9aa0a4', roughness: 0.45, metalness: 0.6 }, false),
+    black: mat({ color: '#141414', roughness: 0.6 }, false),
+    white: mat({ color: '#f4f4f0', roughness: 0.5 }, false),
+    line: new THREE.MeshStandardMaterial({ color: '#f6f4ee', roughness: 0.8, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
+  };
+  return TM;
+}
+function buildTrackScenery(tr, g) {
+  const M = trackMaterials(), rails = [], wh = [], bk = [];
+  for (const r of [tr.R + tr.Wh + 0.3, tr.R - tr.Wh - 0.3]) {
+    const ring = stadium(tr.s, tr.q, tr.Lh, r, 1.5);
+    for (const y of [0.55, 0.92]) {
+      const curve = new THREE.CatmullRomCurve3(ring.map(([s, q]) => new THREE.Vector3(s, groundAt(s, q) + y, q)), true, 'catmullrom', 0.5);
+      rails.push(new THREE.TubeGeometry(curve, ring.length * 2, y > 0.6 ? 0.035 : 0.025, 6, true));
+    }
+    for (const [s, q] of stadium(tr.s, tr.q, tr.Lh, r, 3)) rails.push(place(new THREE.CylinderGeometry(0.03, 0.035, 0.95, 6), s, groundAt(s, q) + 0.47, q));
+  }
+  g.add(meshOf(merged(rails), M.rail));
+  // the finish: a white line across the sand, a post at each rail with a chequered board on top
+  const hs = tr.home, sH = tr.s + hs * tr.R;
+  const stripe = new THREE.Mesh(new THREE.PlaneGeometry(tr.Wh * 2, 0.16), M.line);
+  stripe.rotation.x = -Math.PI / 2; stripe.position.set(sH, groundAt(sH, tr.q) + 0.02, tr.q); stripe.receiveShadow = true;
+  g.add(stripe);
+  for (const side of [-1, 1]) {
+    const s = sH + side * (tr.Wh + 0.3), y0 = groundAt(s, tr.q);
+    wh.push(place(new THREE.CylinderGeometry(0.05, 0.06, 3.2, 8), s, y0 + 1.6, tr.q));
+    for (let i = 0; i < 6; i++) for (let j = 0; j < 3; j++) ((i + j) % 2 ? bk : wh).push(place(new THREE.BoxGeometry(0.04, 0.2, 0.2), s, y0 + 2.7 + j * 0.2, tr.q - 0.5 + i * 0.2 + 0.1));
+  }
+  g.add(meshOf(merged(wh), M.white), meshOf(merged(bk), M.black));
+  // the grandstand: stepped tiers with a red seat along each, a back wall, a cantilevered white canopy
+  const len = 26, qc = tr.q - hs * 3, front = sH + hs * (tr.Wh + 3.6), yb = groundAt(front, qc), at = (d) => front + hs * d;
+  const plaster = [], seats = [], canopy = [], steel = [], glass = [];
+  for (let k = 0; k < 5; k++) {
+    const h = 0.42 * (k + 1);
+    plaster.push(place(new THREE.BoxGeometry(1.0, h + 1, len), at(k + 0.5), yb + h / 2 - 0.5, qc));
+    seats.push(place(new THREE.BoxGeometry(0.42, 0.14, len - 0.6), at(k + 0.32), yb + h + 0.07, qc));
+  }
+  plaster.push(place(new THREE.BoxGeometry(0.3, 5.6, len), at(5.15), yb + 2.3, qc));
+  canopy.push(place(new THREE.BoxGeometry(6.4, 0.12, len + 1), at(2.5), yb + 4.75, qc, 0, 0, -hs * 0.07));
+  seats.push(place(new THREE.BoxGeometry(0.14, 0.45, len + 1), at(-0.62), yb + 4.92, qc)); // a red fascia along its front edge
+  for (let i = 0; i <= 4; i++) steel.push(place(new THREE.CylinderGeometry(0.09, 0.09, 4.6, 8), at(4.9), yb + 2.3, qc - len / 2 + (i * len) / 4));
+  // and the timing tower at the end of the stand, its glass box over the line
+  const tq = qc - hs * (len / 2 + 1.8);
+  plaster.push(place(new THREE.BoxGeometry(2.2, 6.6, 2.2), at(2.2), yb + 2.8, tq));
+  glass.push(place(new THREE.BoxGeometry(2.36, 1.0, 2.36), at(2.2), yb + 5.7, tq));
+  canopy.push(place(new THREE.BoxGeometry(2.8, 0.16, 2.8), at(2.2), yb + 6.3, tq));
+  g.add(meshOf(merged(plaster), M.plaster), meshOf(merged(seats), M.seat), meshOf(merged(canopy), M.canopy), meshOf(merged(steel), M.steel), meshOf(merged(glass), M.glass));
+}
+// The owners' white 4x4s, driving the road inside the rails beside their camels, steering the robot
+// jockeys by radio, as they do at every real race.
+let SUV_GEO = null;
+function buildSUV() {
+  const M = trackMaterials();
+  if (!SUV_GEO) {
+    const W = 1.5, L = 3.75, b = (w, h, d, x, y, z, rx = 0) => place(new THREE.BoxGeometry(w, h, d), x, y, z, 0, rx);
+    const taper = (geo, kx, dzF, dzB) => { // pull the top of a box in: the cab's tumblehome and its raked windscreen
+      const p = geo.attributes.position;
+      for (let i = 0; i < p.count; i++) if (p.getY(i) > 0) { p.setX(i, p.getX(i) * kx); p.setZ(i, p.getZ(i) + (p.getZ(i) > 0 ? -dzF : dzB)); }
+      geo.computeVertexNormals();
+      return geo;
+    };
+    const paint = [b(W, 0.62, L, 0, 0.68, 0), b(W * 0.82, 0.07, 1.92, 0, 1.615, -0.39), b(W * 0.9, 0.1, 1.0, 0, 1.0, 1.3, 0.08), b(W * 0.93, 0.5, 0.11, 0, 1.28, -0.4), b(W * 0.9, 0.5, 0.14, 0, 1.28, -1.24)];
+    const glass = [place(taper(new THREE.BoxGeometry(W * 0.92, 0.58, L * 0.6), 0.88, 0.34, 0.04), 0, 1.3, -0.25)];
+    const dark = [b(W * 1.02, 0.2, L * 1.02, 0, 0.42, 0), b(W * 0.7, 0.2, 0.05, 0, 0.8, L / 2 + 0.01)];
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) dark.push(place(new THREE.CylinderGeometry(0.37, 0.37, 0.3, 14), sx * (W / 2 - 0.08), 0.37, sz * 1.18, 0, 0, Math.PI / 2));
+    dark.push(place(new THREE.CylinderGeometry(0.34, 0.34, 0.24, 14), 0, 0.9, -L / 2 - 0.13, 0, Math.PI / 2)); // the spare wheel on the tailgate
+    const lamps = [], tail = [];
+    for (const sx of [-1, 1]) { lamps.push(b(0.32, 0.12, 0.05, sx * 0.52, 0.84, L / 2 + 0.01)); tail.push(b(0.1, 0.3, 0.04, sx * 0.7, 0.85, -L / 2 - 0.01)); }
+    SUV_GEO = { paint: merged(paint), glass: merged(glass), dark: merged(dark), lamps: merged(lamps), tail: merged(tail) };
+  }
+  const g = new THREE.Group();
+  g.add(meshOf(SUV_GEO.paint, M.paint), meshOf(SUV_GEO.glass, M.glass), meshOf(SUV_GEO.dark, M.tyre), meshOf(SUV_GEO.lamps, M.white, false), meshOf(SUV_GEO.tail, M.seat, false));
+  return { g, yaw: 0 };
+}
+let WHIP_GEO = null;
+function buildRace(rr, g) {
+  const tr = TRACK, M = trackMaterials(), R = { group: new THREE.Group(), camels: [], cars: [], speed: 9 };
+  buildTrackScenery(tr, g);
+  R.P = pathOfPts(stadium(tr.s, tr.q, tr.Lh, tr.R, 1.2));
+  R.CP = pathOfPts(stadium(tr.s, tr.q, tr.Lh, tr.R - tr.Wh - 4.3, 1.0));
+  const lanes = [-3, -2, -1, 0, 1, 2, 3].sort(() => rr() - 0.5), tmp = { s: 0, q: 0, yaw: 0 };
+  for (let i = 0; i < 7; i++) {
+    const a = buildQuad('camel', rr, { race: true, k: i, scale: 0.95 });
+    a.mode = 'run'; a.u = -i * 2.4 - rr() * 1.5; a.lane = lanes[i] * 1.05; a.v = a.speed = R.speed;
+    pathAt(R.P, a.u, tmp); a.yaw = tmp.yaw; a.s = tmp.s; a.q = tmp.q;
+    const whip = new THREE.Mesh(WHIP_GEO || (WHIP_GEO = new THREE.CylinderGeometry(0.004, 0.008, 0.46, 4).translate(0, -0.23, 0)), M.black);
+    whip.position.set(0.075, 0.62, -0.445); a.B.body.add(whip); a.whip = whip;
+    R.group.add(a.mesh); R.camels.push(a);
+  }
+  for (let i = 0; i < 3; i++) { const c = buildSUV(); c.lag = 1 + i * 8 + rr() * 2; R.group.add(c.g); R.cars.push(c); } // spaced along the road behind the pack
+  R.dust = buildRaceDust(); R.group.add(R.dust.points);
+  g.add(R.group);
+  return R;
+}
+// the sand their feet throw up: puffs that hang, spread and drift off on the wind
+function buildRaceDust() {
+  const N = 480, geo = new THREE.BufferGeometry();
+  const D = { n: N, i: 0, x: new Float32Array(N), y: new Float32Array(N), z: new Float32Array(N), y0: new Float32Array(N), vx: new Float32Array(N), vy: new Float32Array(N), vz: new Float32Array(N), age: new Float32Array(N).fill(99), life: new Float32Array(N).fill(1) };
+  geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(N * 3), 3).setUsage(THREE.DynamicDrawUsage));
+  geo.setAttribute('aSize', new THREE.BufferAttribute(new Float32Array(N), 1).setUsage(THREE.DynamicDrawUsage));
+  geo.setAttribute('aAlpha', new THREE.BufferAttribute(new Float32Array(N), 1).setUsage(THREE.DynamicDrawUsage));
+  geo.setAttribute('aStreak', new THREE.BufferAttribute(new Float32Array(N), 1));
+  const m = new THREE.ShaderMaterial({
+    uniforms: { uColor: { value: new THREE.Color() }, uOpacity: { value: 1 }, uPix: { value: 600 }, uAspect: { value: 1 }, uDir: { value: new THREE.Vector3(1, 0, 0) } },
+    vertexShader: DUST_VS.replace('smoothstep(1.5, 5.0, -mv.z)', 'smoothstep(0.8, 3.0, -mv.z)').replace('smoothstep(38.0, 55.0, -mv.z)', 'smoothstep(260.0, 420.0, -mv.z)').replace('90.0', '200.0'),
+    fragmentShader: DUST_FS, transparent: true, depthWrite: false,
+  });
+  D.points = new THREE.Points(geo, m);
+  D.points.frustumCulled = false; D.points.renderOrder = 2;
+  return D;
+}
+function raceKick(D, a, dt) {
+  a.kick = (a.kick || 0) + dt * 18 * (a.v / 9);
+  while (a.kick >= 1) {
+    a.kick -= 1;
+    const i = D.i; D.i = (D.i + 1) % D.n;
+    const fs = Math.sin(a.yaw), fq = Math.cos(a.yaw), lat = (Math.random() - 0.5) * 0.7, sp = 1.2 + Math.random() * 1.8;
+    D.x[i] = a.s - fs * 0.55 + fq * lat; D.z[i] = a.q - fq * 0.55 - fs * lat; D.y[i] = D.y0[i] = a.mesh.position.y + 0.08;
+    D.vx[i] = -fs * sp + (Math.random() - 0.5) * 0.8; D.vz[i] = -fq * sp + (Math.random() - 0.5) * 0.8; D.vy[i] = 0.5 + Math.random();
+    D.age[i] = 0; D.life[i] = 1.1 + Math.random() * 0.9;
+  }
+}
+function updateRaceDust(D, dt) {
+  const G = D.points.geometry.attributes, pos = G.position.array, sz = G.aSize.array, al = G.aAlpha.array, wind = 1 + 2 * windGust, drag = Math.exp(-dt * 1.6);
+  for (let i = 0; i < D.n; i++) {
+    if (D.age[i] > D.life[i]) { al[i] = 0; continue; }
+    D.age[i] += dt;
+    const t = Math.min(1, D.age[i] / D.life[i]);
+    D.vx[i] = D.vx[i] * drag + wind * 0.8 * dt; D.vz[i] *= drag; D.vy[i] = D.vy[i] * drag - 0.5 * dt;
+    D.x[i] += D.vx[i] * dt; D.y[i] = Math.max(D.y0[i], D.y[i] + D.vy[i] * dt); D.z[i] += D.vz[i] * dt;
+    pos[i * 3] = D.x[i]; pos[i * 3 + 1] = D.y[i]; pos[i * 3 + 2] = D.z[i];
+    sz[i] = 0.35 + 2.6 * t; al[i] = 0.2 * Math.pow(1 - t, 1.3) * Math.min(1, t * 12);
+  }
+  G.position.needsUpdate = G.aSize.needsUpdate = G.aAlpha.needsUpdate = true;
+  const m = D.points.material.uniforms;
+  m.uColor.value.copy(sandC); m.uOpacity.value = 1 - 0.7 * U.uNight.value;
+  m.uPix.value = (renderer.domElement.height / 2) / Math.tan((camera.fov * Math.PI) / 360);
+  m.uAspect.value = camera.aspect;
+}
+// By day the camels are out training: a pack at full gallop, each one's pace wandering so places change,
+// a soft pull keeping the pack together so nobody gets lapped. At night the track is empty.
+const raceTmp = { s: 0, q: 0, yaw: 0 };
+function updateRace(R, dt) {
+  const on = U.uNight.value < 0.45;
+  R.group.visible = on;
+  if (!on) return;
+  let mean = 0;
+  for (const a of R.camels) mean += a.u;
+  mean /= R.camels.length;
+  const near = Math.hypot(TRACK.s - camL.x, TRACK.q - camL.z) < 320;
+  for (const a of R.camels) {
+    const want = R.speed * (1 + 0.07 * sn(T * 0.08, a.seed) + 0.03 * sn(T * 0.37, a.seed + 5)) + 0.06 * (mean - a.u);
+    a.v += (want - a.v) * Math.min(1, dt * 0.7);
+    a.speed = a.v; a.u += a.v * LIFE_K * dt;
+    pathAt(R.P, a.u, raceTmp);
+    const lane = a.lane + 0.45 * sn(T * 0.05, a.seed + 9);
+    a.s = raceTmp.s + Math.cos(raceTmp.yaw) * lane; a.q = raceTmp.q - Math.sin(raceTmp.yaw) * lane;
+    let dy = raceTmp.yaw - a.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); a.yaw += dy * Math.min(1, dt * 6);
+    a.mesh.position.set(a.s, groundAt(a.s, a.q), a.q); a.mesh.rotation.y = a.yaw;
+    if (near) { poseQuad(a, dt); a.whip.rotation.set(-0.5 + 1.2 * Math.max(0, Math.sin(T * 5.5 + a.seed * 3)), 0, 0.35); }
+    raceKick(R.dust, a, dt);
+  }
+  for (const c of R.cars) {
+    pathAt(R.CP, (mean / R.P.total) * R.CP.total - c.lag, raceTmp);
+    let dy = raceTmp.yaw - c.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); c.yaw += dy * Math.min(1, dt * 5);
+    c.g.position.set(raceTmp.s, groundAt(raceTmp.s, raceTmp.q), raceTmp.q); c.g.rotation.y = c.yaw;
+  }
+  updateRaceDust(R.dust, dt);
+}
 function lifeSpot(rr, near, minD, maxD, cs, cq) { // somewhere open, low and not on anyone's pad
   for (let t = 0; t < 60; t++) {
     const a = rr() * Math.PI * 2, d = lerp(minD, maxD, Math.sqrt(rr())), s = cs + Math.cos(a) * d, q = cq + Math.sin(a) * d;
     if (plotDist(s, q) < near) continue;
+    if (nearTrack(s, q, Math.min(near, 8))) continue;
     if (PL.sea && q < seaCoast(s) + 6) continue;
     if (PL.pool && poolDist(s, q, PL.pool) < 1.6) continue;
     if (Math.abs(groundAt(s, q)) > 3.5) continue;
@@ -4443,7 +4865,7 @@ function buildLife(k) {
   for (let gI = 0; gI < 3; gI++) {
     const c = lifeSpot(rr, 8, rad * 0.6, rad + 60, cs, cq); if (!c) continue;
     const n = 2 + Math.floor(rr() * 4);
-    for (let j = 0; j < n; j++) { const s = c[0] + (rr() - 0.5) * 14, q = c[1] + (rr() - 0.5) * 14; if (plotDist(s, q) < 5) continue; addQuad('camel', s, q, rr() * 6.28, ['sit', 'stand', 'graze', 'sit'][Math.floor(rr() * 4)]); }
+    for (let j = 0; j < n; j++) { const s = c[0] + (rr() - 0.5) * 14, q = c[1] + (rr() - 0.5) * 14; if (plotDist(s, q) < 5 || nearTrack(s, q, 3)) continue; addQuad('camel', s, q, rr() * 6.28, ['sit', 'stand', 'graze', 'sit'][Math.floor(rr() * 4)]); }
   }
   for (let j = 0; j < 3; j++) { const c = lifeSpot(rr, 8, rad * 0.4, rad + 40, cs, cq); if (c) addQuad('horse', c[0], c[1], rr() * 6.28, rr() < 0.6 ? 'graze' : 'stand', { socks: rr() < 0.4 }); }
   // on the move: two camel caravans round the camp, a horse on its own, oryx far out, a fox at night
@@ -4493,6 +4915,7 @@ function buildLife(k) {
     for (let t = 0; t < n * 6 && i < n; t++) {
       const a = rr() * Math.PI * 2, d = RR * Math.pow(rr(), 0.75), s = cs + Math.cos(a) * d, q = cq + Math.sin(a) * d;
       if (plotDist(s, q) < 2.5) continue;
+      if (nearTrack(s, q, 0.6)) continue;
       if (PL.sea && q < seaCoast(s) + 3) continue;
       if (PL.pool && poolDist(s, q, PL.pool) < 1.2) continue;
       const y = groundAt(s, q);
@@ -4539,6 +4962,8 @@ function buildLife(k) {
     if (bark.length) g.add(meshOf(merged(bark), PM.bark));
     if (leaf.length) { const lm = meshOf(merged(leaf), PM.leaf); g.add(lm); }
   }
+  if (PL.ground !== 'wadi') L.drift = buildDrift(g);
+  if (TRACK) L.race = buildRace(rr, g);
   return L;
 }
 
@@ -4619,6 +5044,8 @@ function updateLife(dt) {
     }
     lz.mesh.position.set(lz.s, groundAt(lz.s, lz.q) + 0.03 + lift, lz.q); lz.mesh.rotation.y = lz.yaw;
   }
+  if (L.drift) updateDrift(L.drift);
+  if (L.race) updateRace(L.race, dt);
 }
 function useLife(k) {
   const c = placeCache[k];
@@ -4887,7 +5314,7 @@ async function main() {
   composer.render();
   const L = $('loading');
   if (L) { L.style.opacity = '0'; setTimeout(() => L.remove(), 800); }
-  window.__mock = { loadMs: Math.round(performance.now()), composer, gtao, life: () => LIFE, cg: () => campGroup, bots, homes, goView, viewFor, setPlace, scene, groundAt, place: () => placeKey, U, renderer, camera, controls, key, colony: () => colony, VILLAGE: () => VILLAGE, setTime: (h) => { timeH = h; timeChanged = true; }, poke: (i) => poke(bots[i]), salam: () => ensureAudio().then(salamAll) };
+  window.__mock = { loadMs: Math.round(performance.now()), composer, gtao, life: () => LIFE, cg: () => campGroup, bots, homes, goView, viewFor, setPlace, scene, groundAt, place: () => placeKey, U, renderer, camera, controls, key, colony: () => colony, VILLAGE: () => VILLAGE, track: () => TRACK, setTime: (h) => { timeH = h; timeChanged = true; }, poke: (i) => poke(bots[i]), salam: () => ensureAudio().then(salamAll) };
   updateSummary();
   setInterval(pollColony, /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? 4000 : 60000); // live scanner locally; the published snapshot changes far less often
   lastFrame = performance.now();
