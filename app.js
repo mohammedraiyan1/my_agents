@@ -301,9 +301,9 @@ const SKY_KEYS = [
   [-1.5, '#2f4680', '#c97a62', '#a8441c'],
   [1, '#4268a3', '#eda068', '#ff7a30'],
   [4, '#4b77b6', '#f2bd86', '#ff9440'],
-  [10, '#4a7fc6', '#e6d3b7', '#ffaa60'],
-  [25, '#3a7ad0', '#cfdde8', '#ffd9a8'],
-  [90, '#2c6cc8', '#c2d6e8', '#ffeed4'],
+  [10, '#3f76c2', '#ecdcc0', '#ffaa60'],
+  [25, '#2e6bc6', '#e4dccb', '#ffd9a8'],
+  [90, '#2160c0', '#dcd8cb', '#ffeed4'],
 ].map(([el, zen, hor, glow]) => ({ el, zen: new THREE.Color(zen), hor: new THREE.Color(hor), glow: new THREE.Color(glow) }));
 const SUN_KEYS = [
   [-2, '#ff5a20', 0], [0, '#ff7436', 0.8], [2.5, '#ff9850', 1.9], [6, '#ffbd7a', 2.9],
@@ -348,6 +348,8 @@ const U = {
   uRockA: { value: new THREE.Color() },
   uRockB: { value: new THREE.Color() },
   uWet: { value: new THREE.Vector2(-1000, 0) }, // water level, and how far above it the sand is damp
+  uPaths: { value: Array.from({ length: 64 }, () => new THREE.Vector4(1e5, 1e5, 1e5, 1e5)) }, // trodden paths: segments x0 z0 x1 z1, world metres
+  uPathN: { value: 0 },
 };
 
 // ---------------------------------------------------------------- GLSL
@@ -407,6 +409,8 @@ uniform float uRock;
 uniform vec3 uRockA;
 uniform vec3 uRockB;
 uniform vec2 uWet;
+uniform vec4 uPaths[64];
+uniform int uPathN;
 varying float vTone;
 vec3 hash33(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.xxy + p.yxx) * p.zyx); }
 float hash12(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
@@ -429,6 +433,18 @@ vec3 pebble(vec2 p) {
   }
   return vec3(id, best, rad);
 }
+// how trodden the ground is here: 1 on a path between the tents and the well, fading off its edges
+float pathWear(vec2 p) {
+  float best = 1e5;
+  for (int i = 0; i < 64; i++) {
+    if (i >= uPathN) break;
+    vec4 sg = uPaths[i]; vec2 a = sg.xy, ab = sg.zw - sg.xy;
+    float t = clamp(dot(p - a, ab) / max(dot(ab, ab), 1e-4), 0.0, 1.0);
+    best = min(best, length(p - a - ab * t));
+  }
+  float wob = 0.38 + 0.28 * vn2(p * 0.35); // paths widen and narrow as feet wander
+  return (1.0 - smoothstep(wob * 0.4, wob * 1.4, best)) * (0.65 + 0.35 * vn2(p * 1.3 + 4.0));
+}
 `;
 const TERRAIN_COLOR = /* glsl */ `
 float camDist = length(vWPos - cameraPosition);
@@ -439,7 +455,7 @@ diffuseColor.rgb = mix(uSandA, uSandB, vTone) * grain;
 const TERRAIN_NORMAL = /* glsl */ `
 vec3 sandGeoNW = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
 vec3 sandNW = sandGeoNW;
-float ripTone = 0.0, leeK = 0.0;
+float ripTone = 0.0, leeK = 0.0, wearK = 0.0;
 {
   vec2 Wd = vec2(${CW.toFixed(5)}, ${SW.toFixed(5)});
   vec2 Wp = vec2(-Wd.y, Wd.x);
@@ -455,6 +471,8 @@ float ripTone = 0.0, leeK = 0.0;
   float aa = clamp(1.0 - fwidth(ph) * 0.45, 0.0, 1.0);
   leeK = smoothstep(0.06, 0.26, dot(sandGeoNW.xz, Wd)) * (1.0 - smoothstep(0.84, 0.97, sandGeoNW.y)); // the slip face: steep and facing downwind
   float flatness = smoothstep(0.55, 0.85, sandGeoNW.y) * (1.0 - leeK);
+  wearK = uRock < 0.5 ? pathWear(vWPos.xz) * (1.0 - smoothstep(90.0, 220.0, camDist)) : 0.0;
+  flatness *= 1.0 - wearK; // feet and hooves flatten the ripples
   float amp = 0.0105 * aa * flatness * (1.0 - smoothstep(30.0, 90.0, camDist)) * uRipple;
   ripTone = (cos(ph) * 0.6 + 0.4 * cos(2.0 * ph + 1.0)) * clamp(1.0 - fwidth(ph) * 0.25, 0.0, 1.0) * flatness * uRipple * (1.0 - smoothstep(60.0, 160.0, camDist));
   float dfd = cos(ph) + 0.5 * cos(2.0 * ph);
@@ -519,6 +537,10 @@ if (uRock < 0.5) {
   sc = mix(sc, sc * vec3(0.92, 0.92, 0.93) + vec3(0.035, 0.032, 0.03), hollow * (0.35 + 0.4 * vn2(vWPos.xz * 0.4))); // crusted, duller ground between the dunes
   float crest = smoothstep(0.62, 0.86, vTone) * (1.0 - leeK);
   sc *= 1.0 + 0.05 * crest; // wind-scoured, paler near the crests
+  if (wearK > 0.0) { // trodden sand: churned, a little darker and greyer, pocked with old footprints
+    float pock = vn2(vWPos.xz * 7.0) * 0.6 + vn2(vWPos.xz * 19.0 + 2.0) * 0.4;
+    sc = mix(sc, sc * vec3(0.92, 0.89, 0.86) * (0.92 + 0.14 * pock), wearK * 0.55);
+  }
   diffuseColor.rgb = sc;
 }
 if (uWet.y > 0.0) {
@@ -601,6 +623,7 @@ void main() {
   float hh = max(h, 0.0);
   vec3 col = mix(uHorizon, uZenith, pow(hh, 0.55));
   col = mix(col, uHorizon, exp(-hh * 16.0) * 0.55);
+  col = mix(col, uHorizon * vec3(1.04, 0.96, 0.86), exp(-hh * 42.0) * 0.4 * (1.0 - uNight)); // the dust layer: a brownish band hugging the horizon
   vec2 sh = normalize(uSunDir.xz + 1e-5);
   float anti = max(dot(normalize(d.xz + 1e-5), -sh), 0.0);
   col += uBelt * anti * smoothstep(0.0, 0.07, hh) * (1.0 - smoothstep(0.07, 0.28, hh));
@@ -654,10 +677,10 @@ const mat = (params, physical = true) => patchShadow(physical ? new THREE.MeshPh
 function makeTerrainMaterial() {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.94, metalness: 0 });
   m.onBeforeCompile = (sh) => {
-    for (const k of ['uHeightTex', 'uHeightRect', 'uKeyDir', 'uHfSteps', 'uLampPos', 'uLampCol', 'uKeyCol', 'uSunDir', 'uSunGlow', 'uSandA', 'uSandB', 'uSparkle', 'uRipple', 'uRock', 'uRockA', 'uRockB', 'uWet']) sh.uniforms[k] = U[k];
+    for (const k of ['uHeightTex', 'uHeightRect', 'uKeyDir', 'uHfSteps', 'uLampPos', 'uLampCol', 'uKeyCol', 'uSunDir', 'uSunGlow', 'uSandA', 'uSandB', 'uSparkle', 'uRipple', 'uRock', 'uRockA', 'uRockB', 'uWet', 'uPaths', 'uPathN']) sh.uniforms[k] = U[k];
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float aTone;\nvarying float vTone;\nvarying vec3 vWPos;')
-      .replace('#include <project_vertex>', '#include <project_vertex>\n\tvTone = aTone;\n\tvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      .replace('#include <project_vertex>', '#include <project_vertex>\n\tvTone = aTone;\n#ifdef USE_INSTANCING\n\tvWPos = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;\n#else\n\tvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\n#endif');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\n' + SHADOW_GLSL + TERRAIN_PARS)
       .replace('#include <color_fragment>', '#include <color_fragment>\n' + TERRAIN_COLOR)
@@ -667,7 +690,7 @@ function makeTerrainMaterial() {
       .replace('#include <fog_fragment>', TERRAIN_FOG);
     if (!LB_PATCHED) sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_end>', LIGHTS_END_FALLBACK);
   };
-  m.customProgramCacheKey = () => 'terrain-v3';
+  m.customProgramCacheKey = () => 'terrain-v4';
   return m;
 }
 
@@ -2046,6 +2069,8 @@ function buildBedouinTent() {
   }
   for (let k = 0; k < 3; k++) logs.push(place(new THREE.CylinderGeometry(0.028, 0.032, 0.36, 8), fx, 0.05, fz, (k / 3) * Math.PI, Math.PI / 2 - 0.25));
   g.add(meshOf(merged(stones), HM.stoneGrey), meshOf(merged(logs), HM.char));
+  g.add(buildWoodpile(fx + 0.75, fz - 0.1));
+  if (Math.random() < 0.6) g.add(buildWaterTank(-(xE + 0.45), zB + 0.45));
   const embers = new THREE.Mesh(new THREE.SphereGeometry(0.14, 16, 8), HM.ember); embers.scale.y = 0.25; embers.position.set(fx, 0.02, fz); g.add(embers);
   for (let k = 0; k < 3; k++) {
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: flameMap, color: new THREE.Color(3.2, 2.3, 1.5), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false }));
@@ -2053,7 +2078,53 @@ function buildBedouinTent() {
     g.add(sp); flames.push({ sp, w: k === 1 ? 0.2 : 0.14, h: k === 1 ? 0.42 : 0.28, ph: k * 3.7 });
   }
   const fire = new THREE.PointLight('#ff8a3c', 0, 6, 2); fire.position.set(fx, 0.35, fz); g.add(fire); homeLights.push({ light: fire, base: 3, flicker: true });
-  g.userData = { top: 1.8, foot: [-(xE + 0.95), xE + 0.95, zB - 0.95, fz + 0.33] };
+  g.userData = { top: 1.8, foot: [-(xE + 0.95), xE + 0.95, zB - 0.95, fz + 0.33], fire: [fx, 0.05, fz] };
+  return g;
+}
+
+// Camp things, from real Gulf winter camps.
+// A wakar: the falconer's perch, a stake driven into the sand with a padded round top, a hooded falcon on it.
+function buildWakar(x, z, yaw) {
+  const g = new THREE.Group();
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.018, 0.62, 8), mat({ color: '#3a3430', roughness: 0.5, metalness: 0.6 }, false));
+  pole.position.y = 0.31;
+  const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.07, 0.045, 20), mat({ color: '#2f6b3c', roughness: 0.95 }, false)); // the green turf top falcons grip
+  pad.position.y = 0.64;
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.072, 0.008, 6, 20), M.gold); rim.rotation.x = Math.PI / 2; rim.position.y = 0.62;
+  const f = buildFalcon(); f.g.scale.setScalar(1.45); f.g.position.y = 0.66;
+  const leash = segment(V3(0.02, 0.69, 0.02), V3(0.05, 0.6, 0.04), 0.003, 0.003, 4);
+  g.add(pole, pad, rim, f.g, new THREE.Mesh(leash, mat({ color: '#d8c8a8', roughness: 0.9 }, false)));
+  g.position.set(x, 0, z); g.rotation.y = yaw;
+  g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  return g;
+}
+// Firewood: ghaf and samr branches, grey and twisted, heaped by the hearth.
+function buildWoodpile(x, z) {
+  const parts = [], rr = prng(Math.floor(x * 131 + z * 71) & 0xffff);
+  for (let i = 0; i < 11; i++) {
+    const a = rr() * Math.PI * 2, l = 0.35 + rr() * 0.35, r = 0.018 + rr() * 0.02, y = 0.03 + Math.floor(i / 4) * 0.035;
+    const c = V3(x + (rr() - 0.5) * 0.25, y, z + (rr() - 0.5) * 0.22), d = V3(Math.cos(a) * l / 2, (rr() - 0.5) * 0.06, Math.sin(a) * l / 2);
+    const mid = c.clone().add(V3((rr() - 0.5) * 0.04, 0.01, (rr() - 0.5) * 0.04));
+    parts.push(segment(c.clone().sub(d), mid, r, r * 0.9, 6), segment(mid, c.clone().add(d), r * 0.9, r * 0.6, 6));
+    if (rr() < 0.5) parts.push(segment(mid, mid.clone().add(V3((rr() - 0.5) * 0.15, 0.06, (rr() - 0.5) * 0.15)), r * 0.5, r * 0.25, 5));
+  }
+  return meshOf(merged(parts), mat({ color: '#7a6d60', roughness: 0.97 }, false));
+}
+// The water tank: a white ribbed plastic drum on a low steel stand, filled by the bowser every few days.
+function buildWaterTank(x, z) {
+  const g = new THREE.Group(), white = mat({ color: '#e9e6df', roughness: 0.55, clearcoat: 0.2 }), steel = mat({ color: '#6e6a64', roughness: 0.6, metalness: 0.5 }, false);
+  const prof = []; for (let i = 0; i <= 24; i++) { const t = i / 24; prof.push(new THREE.Vector2(0.3 + 0.012 * Math.cos(t * Math.PI * 10) * (t > 0.06 && t < 0.92 ? 1 : 0) - (t > 0.94 ? (t - 0.94) * 2.4 : 0), t * 0.7)); }
+  prof.push(new THREE.Vector2(0.0, 0.72));
+  const drum = new THREE.Mesh(new THREE.LatheGeometry(prof, 28), white); drum.position.y = 0.16;
+  const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.04, 20), mat({ color: '#2c5aa0', roughness: 0.5 }, false)); lid.position.y = 0.9;
+  const tap = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.08, 8), M.gold); tap.rotation.z = Math.PI / 2; tap.position.set(0.33, 0.22, 0);
+  g.add(drum, lid, tap);
+  for (const [sx, sz] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { const leg = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.17, 0.03), steel); leg.position.set(sx * 0.22, 0.085, sz * 0.22); g.add(leg); }
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.025, 0.52), steel); deck.position.y = 0.16; g.add(deck);
+  const stain = new THREE.Mesh(new THREE.CircleGeometry(0.28, 20), new THREE.MeshStandardMaterial({ color: '#000', transparent: true, opacity: 0.18, depthWrite: false })); // the damp patch under the tap
+  stain.rotation.x = -Math.PI / 2; stain.position.set(0.42, 0.006, 0); g.add(stain);
+  g.position.set(x, 0, z); g.rotation.y = 0.4;
+  g.traverse((o) => { if (o.isMesh && o !== stain) { o.castShadow = true; o.receiveShadow = true; } });
   return g;
 }
 
@@ -2130,6 +2201,7 @@ function buildMajlisTent() {
     homeGlows.push({ m: L.glass, day: 0.1, night: 4.5 });
   }
   const lamp = new THREE.PointLight('#ffad62', 0, 7, 2); lamp.position.set(0, 1.35, 0.2); g.add(lamp); homeLights.push({ light: lamp, base: 5 });
+  for (const s of [-1, 1]) g.add(buildWakar(s * (W / 2 + 0.6), D / 2 - 0.3, s * 0.4));
   g.userData = { top: P + 0.95, foot: [-(W / 2 + ov + 1.15), W / 2 + ov + 1.15, -(D / 2 + ov + 1.15), D / 2 + ov] };
   return g;
 }
@@ -2300,6 +2372,7 @@ function initPlaceMaterials() {
   });
   PM = {
     bark: mat({ color: '#4e3d30', roughness: 0.95 }, false),
+    barkGrey: mat({ color: '#6d655c', roughness: 0.96 }, false),
     leaf: mat({ map: leaf, alphaTest: 0.5, vertexColors: true, roughness: 0.8 }, false),
     rock: mat({ vertexColors: true, roughness: 0.9 }, false),
     reed: mat({ vertexColors: true, roughness: 0.75 }, false),
@@ -3385,8 +3458,26 @@ function useLayout(k) {
   WELL.s = h.cx + Math.sin(a) * 11; WELL.q = h.cz + Math.cos(a) * 11;
   PADS.push({ s: WELL.s, q: WELL.q, r: 2.6 });
   if (wellGroup) wellGroup.position.set(WELL.s, 0, WELL.q);
+  updatePaths();
   VILLAGE = { s0: s0 - 2, s1: s1 + 2, q0: q0 - 2, q1: q1 + 2 };
   CAMP_C.copy(campToWorld((VILLAGE.s0 + VILLAGE.s1) / 2, 0.6, (VILLAGE.q0 + VILLAGE.q1) / 2));
+}
+// Trodden paths: from each tent's door to the well, bending a little on the way, and a few between neighbours.
+function updatePaths() {
+  const P = U.uPaths.value, rr = prng(homes.length * 97 + 13);
+  let n = 0;
+  const add = (a, b) => { if (n < 64) { const A = campToWorld(a[0], 0, a[1]), B = campToWorld(b[0], 0, b[1]); P[n++].set(A.x, A.z, B.x, B.z); } };
+  const door = (h) => { const f = h.dep / 2 + 0.7; return [h.cx + Math.sin(h.rot) * f, h.cz + Math.cos(h.rot) * f]; };
+  const W = [WELL.s, WELL.q];
+  for (const h of homes.slice(0, 26)) {
+    const d = door(h), mx = (d[0] + W[0]) / 2, mq = (d[1] + W[1]) / 2, L = Math.hypot(W[0] - d[0], W[1] - d[1]);
+    const nx = -(W[1] - d[1]) / (L || 1), nq = (W[0] - d[0]) / (L || 1), off = (rr() - 0.5) * L * 0.18;
+    const m = [mx + nx * off, mq + nq * off];
+    add(d, m); add(m, W);
+  }
+  for (let i = 0; i + 1 < Math.min(homes.length, 12); i += 2) add(door(homes[i]), door(homes[i + 1]));
+  for (let i = n; i < 64; i++) P[i].set(1e5, 1e5, 1e5, 1e5);
+  U.uPathN.value = n;
 }
 // The well by the busiest home: stone ring, water, a pulley frame, a fire pit beside it.
 function buildWell() {
@@ -3398,8 +3489,17 @@ function buildWell() {
   const water = new THREE.Mesh(new THREE.CircleGeometry(wellR - 0.05, 28), new THREE.MeshStandardMaterial({ color: '#0b1a17', roughness: 0.1 })); water.rotation.x = -Math.PI / 2; water.position.set(0, 0.35, 0);
   for (const sx of [-1, 1]) { const post = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 1.7, 8), wood); post.position.set(sx * 0.95, 0.85, 0); g.add(post); }
   const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.1, 8), wood); beam.rotation.z = Math.PI / 2; beam.position.set(0, 1.68, 0);
-  const pit = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.14, 8, 18), stone); pit.rotation.x = Math.PI / 2; pit.position.set(3.4, 0.1, 2.4);
-  g.add(well, rim, water, beam, pit);
+  // the fire pit: a ring of fire-blackened stones round ash and embers, as by any camp's well
+  const stones = [];
+  for (let k = 0; k < 11; k++) {
+    const a = (k / 11) * Math.PI * 2 + 0.15 * Math.sin(k * 2.7), r = 0.1 + 0.035 * ((k * 5) % 3) / 2, st = new THREE.IcosahedronGeometry(1, 1);
+    stones.push(tint(place(st, 3.4 + Math.cos(a) * 0.55, 0.05, 2.4 + Math.sin(a) * 0.55, a * 1.3, k, 0, r * 1.3, r * 0.75, r), (x, y, z, o) => { for (let j = 0; j < 3; j++) o[j] *= 0.55 + 0.45 * smooth(0.45, 0.65, Math.hypot(x - 3.4, z - 2.4)); }));
+  }
+  const pit = meshOf(merged(stones), HM.stoneGrey);
+  const ash = new THREE.Mesh(new THREE.CircleGeometry(0.45, 20), HM.char); ash.rotation.x = -Math.PI / 2; ash.position.set(3.4, 0.012, 2.4);
+  const coals = new THREE.Mesh(new THREE.SphereGeometry(0.16, 14, 7), HM.ember); coals.scale.y = 0.22; coals.position.set(3.4, 0.02, 2.4);
+  g.add(well, rim, water, beam, pit, ash, coals);
+  coals.userData.fire = [0, 0.03, 0];
   g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
   return g;
 }
@@ -3926,6 +4026,136 @@ function shrubGeo(rr) {
   parts.push(colored(place(new THREE.IcosahedronGeometry(1, 1), 0, 0.12, 0, 0, 0, 0, 0.22, 0.14, 0.22), '#76724a'));
   return mergeGeometries(parts, false);
 }
+// Desert plants, drawn from life. Their stems are crossed ribbons; normals bend out from the plant's
+// middle, so each lights as one airy mass. Real Arabian sands flora:
+//   arta (Calligonum comosum): a loose tangle of thin, jointed green stems on grey wood, 1-2 m
+//   rimth (Haloxylon salicornicum): a low, dense cushion of yellow-green twigs
+//   dead bushes: grey, leafless skeletons, common everywhere out there
+//   thmam (Panicum turgidum): stiff blue-green grass in dense tussocks, straw-coloured at the tips
+function twigGeo(rr, o) {
+  const P = [], N = [], C = [], cen = V3(0, o.h * 0.45, 0), up = V3(0, 1, 0), tmp = V3(0, 0, 0);
+  const cS = new THREE.Color(o.stem), cT = new THREE.Color(o.tip), cW = new THREE.Color(o.whip || o.tip);
+  const nrm = (v) => { tmp.copy(v).sub(cen); tmp.y *= 0.6; return tmp.normalize().lerp(up, 0.45).normalize(); };
+  const ribbon = (a, b, w0, w1, c0, c1) => {
+    const d = b.clone().sub(a).normalize();
+    const p1 = Math.abs(d.y) > 0.95 ? V3(1, 0, 0) : d.clone().cross(up).normalize(), p2 = d.clone().cross(p1).normalize();
+    for (const px of [p1, p2]) {
+      const q = [a.clone().addScaledVector(px, -w0), a.clone().addScaledVector(px, w0), b.clone().addScaledVector(px, w1), b.clone().addScaledVector(px, -w1)];
+      const cc = [c0, c0, c1, c1];
+      for (const k of [0, 1, 2, 0, 2, 3]) { P.push(q[k].x, q[k].y, q[k].z); const n = nrm(q[k]); N.push(n.x, n.y, n.z); C.push(cc[k].r, cc[k].g, cc[k].b); }
+    }
+  };
+  const bend = (dir, amt) => {
+    const ax = V3(rr() - 0.5, rr() - 0.5, rr() - 0.5).cross(dir).normalize();
+    return dir.clone().applyAxisAngle(ax, amt).normalize();
+  };
+  const grow = (a, dir, len, w, lvl) => {
+    const b = a.clone().addScaledVector(dir, len);
+    const t0 = lvl / (o.depth + 1), t1 = (lvl + 1) / (o.depth + 1);
+    ribbon(a, b, w, w * 0.75, cS.clone().lerp(cT, t0 * t0), cS.clone().lerp(cT, t1 * t1));
+    if (lvl < o.depth) {
+      const kids = o.kids + (rr() < 0.4 ? 1 : 0);
+      for (let i = 0; i < kids; i++) {
+        const nd = bend(dir, o.spread * (0.6 + rr() * 0.7)); nd.y -= o.droop * lvl; nd.normalize();
+        grow(b, nd, len * o.lenK * (0.8 + rr() * 0.4), w * 0.72, lvl + 1);
+      }
+    } else for (let i = 0; i < o.whips; i++) { // the green, jointed tips: long, whippy, nodding over
+      const nd = bend(dir, o.spread * (0.4 + rr() * 0.9)), l = o.whipLen * (0.7 + rr() * 0.6);
+      const m = b.clone().addScaledVector(nd, l * 0.5); nd.y -= 0.35 + rr() * 0.3; nd.normalize();
+      const e = m.clone().addScaledVector(nd, l * 0.5);
+      const cw = cW.clone().multiplyScalar(0.85 + rr() * 0.3);
+      ribbon(b, m, w * 0.6, w * 0.45, cT, cw); ribbon(m, e, w * 0.45, w * 0.2, cw, cw);
+    }
+  };
+  for (let i = 0; i < o.stems; i++) {
+    const az = (i / o.stems) * Math.PI * 2 + rr() * 0.8, lean = o.lean[0] + rr() * (o.lean[1] - o.lean[0]);
+    const dir = V3(Math.sin(az) * Math.sin(lean), Math.cos(lean), Math.cos(az) * Math.sin(lean));
+    grow(V3(Math.sin(az) * 0.02, -0.02, Math.cos(az) * 0.02), dir, o.len * (0.75 + rr() * 0.5), o.w, 0);
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
+  return g;
+}
+const artaGeo = (rr) => twigGeo(rr, { h: 0.75, stems: 8, depth: 2, kids: 2, len: 0.2, lenK: 0.8, w: 0.012, lean: [0.2, 0.8], spread: 0.55, droop: 0.12, whips: 5, whipLen: 0.3, stem: '#6c5f50', tip: '#858a55', whip: '#9ba367' });
+const rimthGeo = (rr) => twigGeo(rr, { h: 0.35, stems: 11, depth: 1, kids: 3, len: 0.13, lenK: 0.75, w: 0.01, lean: [0.65, 1.2], spread: 0.6, droop: 0.15, whips: 3, whipLen: 0.12, stem: '#7a6e5c', tip: '#a3a057', whip: '#b8b264' });
+const deadGeo = (rr) => twigGeo(rr, { h: 0.6, stems: 5, depth: 3, kids: 2, len: 0.17, lenK: 0.78, w: 0.011, lean: [0.3, 0.9], spread: 0.6, droop: 0.08, whips: 0, whipLen: 0, stem: '#6e665c', tip: '#9a9286' });
+function tussockGeo(rr, dry) {
+  const pos = [], col = [], nrm = [];
+  const cB = new THREE.Color(dry ? '#8f7c58' : '#69704c'), cM = new THREE.Color(dry ? '#bba776' : '#8f9a6a'), cT = new THREE.Color(dry ? '#e2d2a2' : '#d3c48e');
+  const n = dry ? 34 : 46;
+  for (let i = 0; i < n; i++) {
+    const a = rr() * Math.PI * 2, r0 = Math.sqrt(rr()) * 0.07, lean = 0.08 + Math.pow(rr(), 1.5) * 0.75, h = (0.38 + rr() * 0.32) * (dry ? 0.85 : 1), w = 0.01;
+    const dx = Math.sin(a), dz = Math.cos(a), bx = dx * r0, bz = dz * r0;
+    const mx = bx + dx * Math.sin(lean) * h * 0.5, my = Math.cos(lean) * h * 0.5, mz = bz + dz * Math.sin(lean) * h * 0.5;
+    const l2 = lean + 0.25 + rr() * 0.35; // stiff stems arc outward toward the tip
+    const tx = mx + dx * Math.sin(l2) * h * 0.5, ty = my + Math.cos(l2) * h * 0.5, tz = mz + dz * Math.sin(l2) * h * 0.5;
+    const px = -dz * w, pz = dx * w, c2 = cM.clone().multiplyScalar(0.88 + rr() * 0.24);
+    const quad = [[bx + px, 0, bz + pz, cB], [bx - px, 0, bz - pz, cB], [mx - px * 0.7, my, mz - pz * 0.7, c2], [mx + px * 0.7, my, mz + pz * 0.7, c2]];
+    const tri = [[mx + px * 0.7, my, mz + pz * 0.7, c2], [mx - px * 0.7, my, mz - pz * 0.7, c2], [tx, ty, tz, cT]];
+    for (const k of [0, 1, 2, 0, 2, 3]) { const v = quad[k]; pos.push(v[0], v[1], v[2]); col.push(v[3].r, v[3].g, v[3].b); }
+    for (const v of tri) { pos.push(v[0], v[1], v[2]); col.push(v[3].r, v[3].g, v[3].b); }
+    for (let k = 0; k < 9; k++) { const nn = V3(dx * 0.6, 1, dz * 0.6).normalize(); nrm.push(nn.x, nn.y, nn.z); }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  return g;
+}
+// The ghaf (Prosopis cineraria), the UAE's national tree: grey bark, a dense rounded crown of fine
+// leaves weeping almost to the sand. It stands alone on the flats between the dunes.
+function ghafParts(rr, x, y, z, sc, bark, leaf) {
+  const H = (3.0 + rr() * 1.2) * sc, R = (2.1 + rr() * 0.9) * sc, nT = 1 + Math.floor(rr() * 3);
+  const crown = V3(x, y + H * 0.62, z);
+  for (let t = 0; t < nT; t++) { // often several trunks from one root, twisting apart
+    const a = rr() * Math.PI * 2, b0 = V3(x + Math.cos(a) * 0.12 * sc, y - 0.2, z + Math.sin(a) * 0.12 * sc);
+    const mid = V3(x + Math.cos(a) * 0.5 * sc, y + H * 0.35, z + Math.sin(a) * 0.5 * sc);
+    bark.push(segment(b0, mid, (0.16 - t * 0.03) * sc, 0.11 * sc, 7));
+    for (let k = 0; k < 3; k++) {
+      const a2 = a + (k - 1) * 1.1 + (rr() - 0.5) * 0.5, tip = V3(mid.x + Math.cos(a2) * R * 0.6, y + H * (0.7 + rr() * 0.15), mid.z + Math.sin(a2) * R * 0.6);
+      bark.push(segment(mid, tip, 0.09 * sc, 0.04 * sc, 6));
+    }
+  }
+  const P = [], N = [], C = [], UV = [], m = new THREE.Matrix4(), e = new THREE.Euler(), v = V3(0, 0, 0), n = V3(0, 0, 0);
+  const corners = [[-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]], uvs = [[0, 0], [1, 0], [1, 1], [0, 1]];
+  for (let i = 0; i < 240; i++) {
+    const a = rr() * Math.PI * 2, d = Math.pow(rr(), 0.6), u = d * d * d;
+    const px = crown.x + Math.cos(a) * d * R, pz = crown.z + Math.sin(a) * d * R;
+    const py = crown.y + (1 - d * d) * H * 0.32 - u * H * 0.5 + (rr() - 0.5) * 0.35 * sc; // a dome whose rim weeps down
+    const size = (0.6 + rr() * 0.45) * sc, shade = 0.5 + 0.5 * clamp((py - (y + H * 0.15)) / (H * 0.85), 0, 1);
+    m.makeRotationFromEuler(e.set(-0.4 + rr() * 0.8 + u * 1.1, rr() * Math.PI * 2, 0, 'YXZ')); // rim cards hang
+    const vs = corners.map(([cu, cw]) => { v.set(cu * size, 0, cw * size * (1 + u * 0.8)).applyMatrix4(m); return [px + v.x, py + v.y, pz + v.z]; });
+    const ns = vs.map(([qx, qy, qz]) => { n.set((qx - crown.x) / R, 0.7 + (qy - crown.y) / H, (qz - crown.z) / R).normalize(); return [n.x, n.y, n.z]; });
+    for (const tri of [[0, 1, 2], [0, 2, 3], [2, 1, 0], [3, 2, 0]]) for (const k of tri) { P.push(...vs[k]); N.push(...ns[k]); UV.push(...uvs[k]); C.push(shade * 1.3, shade * 1.34, shade * 1.12); }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(UV, 2));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
+  leaf.push(g);
+}
+function nebkhaGeo() { // unit mound: a dome round the plant, a long low tail downwind (+x)
+  const seg = 6, pos = [], idx = [];
+  for (let r = 0; r <= seg; r++) for (let a = 0; a < 28; a++) {
+    const t = r / seg, ang = (a / 28) * Math.PI * 2, cx = Math.cos(ang), cz = Math.sin(ang);
+    const tail = cx > 0 ? 1 + 1.8 * cx * cx : 1;
+    const x = cx * t * tail, z = cz * t * (cx > 0 ? 1 - 0.35 * cx : 1);
+    const h = Math.pow(1 - t * t, 1.6) * (cx > 0 ? 1 - 0.25 * cx * t : 1);
+    pos.push(x, h, z);
+  }
+  for (let r = 0; r < seg; r++) for (let a = 0; a < 28; a++) {
+    const i0 = r * 28 + a, i1 = r * 28 + (a + 1) % 28, i2 = i0 + 28, i3 = i1 + 28;
+    idx.push(i0, i1, i2, i1, i3, i2);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setIndex(idx); geo.computeVertexNormals();
+  geo.setAttribute('aTone', new THREE.Float32BufferAttribute(new Float32Array(pos.length / 3).fill(0.5), 1));
+  return geo;
+}
 function grassGeo(rr) {
   const pos = [], col = [], c1 = new THREE.Color('#c9b27a'), c2 = new THREE.Color('#9a8a58');
   for (let i = 0; i < 16; i++) {
@@ -4051,6 +4281,74 @@ function updateDust(dt) {
   m.uColor.value.copy(sandC);
   m.uPix.value = (renderer.domElement.height / 2) / Math.tan((camera.fov * Math.PI) / 360);
   m.uAspect.value = camera.aspect;
+}
+// Woodsmoke from the campfires: soft puffs that rise, spread and lean off downwind, one draw for all
+// of them. Grey-blue by day; by night barely there, warmed from below by the embers.
+const SMOKE_PER = 16;
+let smoke = null;
+function buildSmoke() {
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(3 * SMOKE_PER * 64), 3));
+  geo.setAttribute('aSeed', new THREE.Float32BufferAttribute(new Float32Array(SMOKE_PER * 64).map((_, i) => (i % SMOKE_PER) / SMOKE_PER + Math.random() * 0.04), 1));
+  geo.setDrawRange(0, 0);
+  const m = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false,
+    uniforms: { uTime: U.uTime, uNight: U.uNight, uGust: GUST, uCol: { value: new THREE.Color() }, uPix: { value: 600 }, uWind: { value: new THREE.Vector2(CW, SW) } },
+    vertexShader: `
+      attribute float aSeed; uniform float uTime, uGust, uPix; uniform vec2 uWind;
+      varying float vLife, vAlpha, vSeed;
+      void main() {
+        float life = fract(uTime * 0.085 + aSeed); vLife = life; vSeed = aSeed;
+        vec3 p = position;
+        p.y += 0.12 + life * 2.4;
+        p.xz += uWind * (life * life * (1.4 + 2.2 * uGust)) + vec2(sin(aSeed * 47.0 + uTime * 0.6), cos(aSeed * 31.0 + uTime * 0.45)) * 0.18 * life;
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        gl_Position = projectionMatrix * mv;
+        float size = 0.14 + life * 1.25;
+        gl_PointSize = clamp(size * uPix / -mv.z, 0.0, 512.0);
+        vAlpha = smoothstep(0.0, 0.1, life) * (1.0 - smoothstep(0.45, 1.0, life)) * (1.0 - smoothstep(60.0, 150.0, -mv.z));
+      }`,
+    fragmentShader: `
+      uniform vec3 uCol; uniform float uNight; uniform float uTime;
+      varying float vLife, vAlpha, vSeed;
+      float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float vn(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
+      void main() {
+        vec2 c = gl_PointCoord - 0.5; float r = length(c) * 2.0;
+        float n = vn(c * 4.0 + vSeed * 19.0 + uTime * 0.15) * 0.6 + vn(c * 9.0 - vSeed * 7.0) * 0.4;
+        float a = vAlpha * smoothstep(1.0, 0.15, r + (n - 0.5) * 0.5) * 0.2;
+        if (a < 0.003) discard;
+        vec3 col = mix(uCol, vec3(0.9, 0.42, 0.16) * 0.55, uNight * (1.0 - smoothstep(0.0, 0.22, vLife)));
+        gl_FragColor = vec4(col, a);
+      }`,
+  });
+  smoke = new THREE.Points(geo, m);
+  smoke.frustumCulled = false; smoke.renderOrder = 3;
+  scene.add(smoke);
+}
+const SM_A = new THREE.Color('#b9b3ab'), SM_B = new THREE.Color('#26231f'), SM_V = new THREE.Vector3();
+function gatherSmoke() { // where the fires are now: homes come and go as the colony changes
+  if (!smoke) return;
+  const pos = smoke.geometry.attributes.position.array, cap = pos.length / (3 * SMOKE_PER);
+  let n = 0;
+  for (const h of [...homes, { g: wellGroup }]) {
+    if (n >= cap) break;
+    h.g?.traverse?.((o) => {
+      if (n >= cap || !o.userData?.fire) return;
+      o.localToWorld(SM_V.fromArray(o.userData.fire));
+      for (let i = 0; i < SMOKE_PER; i++) SM_V.toArray(pos, (n * SMOKE_PER + i) * 3);
+      n++;
+    });
+  }
+  smoke.geometry.attributes.position.needsUpdate = true;
+  smoke.geometry.setDrawRange(0, n * SMOKE_PER);
+}
+function updateSmoke() {
+  if (!smoke) return;
+  const u = smoke.material.uniforms;
+  u.uCol.value.copy(SM_A).lerp(SM_B, U.uNight.value);
+  u.uPix.value = (renderer.domElement.height / 2) / Math.tan((camera.fov * Math.PI) / 360);
 }
 // Dust devils: a spinning, rising column far out on the flats, now and then, by day
 function buildDevil() {
@@ -4191,7 +4489,7 @@ function buildLife(k) {
   const dens = { empty: 0.45, liwa: 1, khor: 0.8, wadi: 1.3 }[k] ?? 1, RR = 330;
   const scatter = (geo, m, n, sMin, sMax, keepLow) => {
     const im = new THREE.InstancedMesh(geo, m, n), M4 = new THREE.Matrix4(), Q4 = new THREE.Quaternion(), S4 = new THREE.Vector3(), P4 = new THREE.Vector3();
-    let i = 0;
+    let i = 0; const spots = [];
     for (let t = 0; t < n * 6 && i < n; t++) {
       const a = rr() * Math.PI * 2, d = RR * Math.pow(rr(), 0.75), s = cs + Math.cos(a) * d, q = cq + Math.sin(a) * d;
       if (plotDist(s, q) < 2.5) continue;
@@ -4201,13 +4499,46 @@ function buildLife(k) {
       if (rr() < smooth(keepLow, keepLow * 4, y)) continue;
       const sc = lerp(sMin, sMax, rr());
       M4.compose(P4.set(s, y - 0.03, q), Q4.setFromAxisAngle(UP, rr() * 6.28), S4.set(sc, sc * (0.8 + rr() * 0.4), sc));
-      im.setMatrixAt(i++, M4);
+      im.setMatrixAt(i++, M4); spots.push([s, y, q, sc]);
     }
-    im.count = i; im.receiveShadow = true;
+    im.count = i; im.receiveShadow = true; im.userData.spots = spots;
     return im;
   };
-  const shrubs = scatter(shrubGeo(rr), LM.plant, Math.round(380 * dens), 0.6, 1.5, PL.ground === 'wadi' ? 1.5 : 2.5); shrubs.castShadow = true;
-  g.add(shrubs, scatter(grassGeo(rr), LM.grass, Math.round(1000 * dens), 0.7, 1.4, PL.ground === 'wadi' ? 1.2 : 2));
+  const low = PL.ground === 'wadi' ? 1.5 : 2.5;
+  const mounds = [];
+  for (const [geo, n, a, b, mk] of [[artaGeo(rr), 150, 0.75, 1.6, 1], [artaGeo(rr), 110, 0.6, 1.3, 1], [rimthGeo(rr), 230, 0.7, 1.5, 0.8], [deadGeo(rr), 90, 0.6, 1.4, 0.6]]) {
+    const im = scatter(geo, LM.plant, Math.round(n * dens), a, b, low); im.castShadow = true; g.add(im);
+    if (PL.ground !== 'wadi') for (const sp of im.userData.spots) mounds.push([...sp, mk]);
+  }
+  // nebkha: the sand each bush catches, a low mound with a tail streaming off downwind (camp-local +x),
+  // drawn in the ground's own material and tone so it melts into the sand round it
+  if (mounds.length) {
+    const im = new THREE.InstancedMesh(nebkhaGeo(), terrain.material, mounds.length), M4 = new THREE.Matrix4(), Q4 = new THREE.Quaternion().setFromAxisAngle(UP, -0.24), S4 = new THREE.Vector3(), P4 = new THREE.Vector3();
+    const tones = new Float32Array(mounds.length);
+    mounds.forEach(([s, y, q, sc, mk], i) => {
+      const r = sc * mk * (0.6 + rr() * 0.3), w = campToWorld(s, 0, q); duneHeight(w.x, w.z); tones[i] = lastTone; // the sand's own tone just there
+      im.setMatrixAt(i, M4.compose(P4.set(s, y - 0.03, q), Q4, S4.set(r, r * (0.16 + rr() * 0.1), r)));
+    });
+    im.geometry.deleteAttribute('aTone'); im.geometry.setAttribute('aTone', new THREE.InstancedBufferAttribute(tones, 1));
+    im.receiveShadow = true; im.castShadow = false; g.add(im);
+  }
+  g.add(scatter(tussockGeo(rr, false), LM.grass, Math.round(520 * dens), 0.7, 1.35, PL.ground === 'wadi' ? 1.2 : 2),
+    scatter(tussockGeo(rr, true), LM.grass, Math.round(420 * dens), 0.6, 1.2, PL.ground === 'wadi' ? 1.2 : 2),
+    scatter(grassGeo(rr), LM.grass, Math.round(500 * dens), 0.5, 1.0, PL.ground === 'wadi' ? 1.2 : 2));
+  // trees on the flats: lone ghafs, and here and there a samr (umbrella acacia); none in the wadi's camp (it has its own)
+  if (PL.ground !== 'wadi') {
+    initPlaceMaterials();
+    const bark = [], barkG = [], leaf = [], nTree = { empty: 5, liwa: 10, khor: 4 }[k] ?? 6;
+    for (let t = 0; t < nTree; t++) {
+      const c = lifeSpot(rr, 9, rad * 0.55, rad + 150, cs, cq); if (!c) continue;
+      const y = groundAt(c[0], c[1]);
+      if (rr() < 0.7) ghafParts(rr, c[0], y, c[1], 0.8 + rr() * 0.45, barkG, leaf);
+      else acaciaParts(rr, c[0], y, c[1], 0.75 + rr() * 0.3, bark, leaf);
+    }
+    if (barkG.length) g.add(meshOf(merged(barkG), PM.barkGrey));
+    if (bark.length) g.add(meshOf(merged(bark), PM.bark));
+    if (leaf.length) { const lm = meshOf(merged(leaf), PM.leaf); g.add(lm); }
+  }
   return L;
 }
 
@@ -4295,6 +4626,7 @@ function useLife(k) {
   for (const kk in placeCache) if (placeCache[kk].life) placeCache[kk].life.group.visible = kk === k;
   LIFE = c.life;
   if (!dust) { dust = buildDust(); campGroup.add(dust.points); dust.devil = buildDevil(); campGroup.add(dust.devil.points); }
+  if (!smoke) buildSmoke();
   dust.place = null;
 }
 
@@ -4667,6 +4999,8 @@ function frame(now, viaTimer) {
   stars.position.copy(camera.position);
   frameNo++;
   if (frameNo % 120 === 0) { collectLamps(); collectDetail(); }
+  if (frameNo % 120 === 1) gatherSmoke();
+  updateSmoke();
   updateLamps();
   if (frameNo % 3 === 0) cullDetail();
   gtao.enabled = gtaoOK && camera.position.distanceTo(controls.target) < 70; // from afar the AO is invisible, and it re-draws the scene
