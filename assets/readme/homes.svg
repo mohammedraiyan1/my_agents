@@ -72,8 +72,8 @@
         <rect x="470" y="84" width="140" height="10" rx="5" fill="#ffffff14"/>
         <rect class="grow" style="animation-delay:0.3s" x="470" y="84" width="140" height="10" rx="5" fill="#e9a35a"/>
         <text x="618" y="94" font-size="11" fill="#d8e2ee">16</text>
-        <circle class="dot" cx="652" cy="89" r="4" fill="#f5b942" style="animation-delay:0s"/><circle class="dot" cx="664" cy="89" r="4" fill="#f5b942" style="animation-delay:0.2s"/><circle class="dot" cx="676" cy="89" r="4" fill="#f5b942" style="animation-delay:0.4s"/><circle class="dot" cx="688" cy="89" r="4" fill="#9fb3c8" style="animation-delay:0.6000000000000001s"/><circle class="dot" cx="700" cy="89" r="4" fill="#ef5350" style="animation-delay:0.8s"/>
-        <text x="830" y="94" font-size="10.5" fill="#9fb3c8" text-anchor="end">5 min ago</text></g><g class="rise" style="animation-delay:0.17s">
+        <circle class="dot" cx="652" cy="89" r="4" fill="#3ecf8e" style="animation-delay:0s"/><circle class="dot" cx="664" cy="89" r="4" fill="#9fb3c8" style="animation-delay:0.2s"/><circle class="dot" cx="676" cy="89" r="4" fill="#f5b942" style="animation-delay:0.4s"/><circle class="dot" cx="688" cy="89" r="4" fill="#9fb3c8" style="animation-delay:0.6000000000000001s"/><circle class="dot" cx="700" cy="89" r="4" fill="#ef5350" style="animation-delay:0.8s"/>
+        <text x="830" y="94" font-size="10.5" fill="#9fb3c8" text-anchor="end">just now</text></g><g class="rise" style="animation-delay:0.17s">
         <rect x="16" y="112" width="828" height="32" rx="8" fill="#0b1220" fill-opacity="0.5"/>
         <g transform="translate(40 128)"><path d="M-14 6 L -9 -6 Q 0 -10 9 -6 L 14 6 Z" fill="#2a2018"/><path d="M-14 6 h28" stroke="#c8463d" stroke-width="2"/></g>
         <text x="64" y="132" font-size="12.5" font-weight="600" fill="#fff">my_agents</text>
@@ -82,7 +82,7 @@
         
         <text x="618" y="132" font-size="11" fill="#d8e2ee"></text>
         
-        <text x="830" y="132" font-size="10.5" fill="#9fb3c8" text-anchor="end">just now</text></g><g class="rise" style="animation-delay:0.24000000000000002s">
+        <text x="830" y="132" font-size="10.5" fill="#9fb3c8" text-anchor="end">50 min ago</text></g><g class="rise" style="animation-delay:0.24000000000000002s">
         <rect x="16" y="150" width="828" height="32" rx="8" fill="#0b1220" fill-opacity="0.5"/>
         <g transform="translate(40 166)"><path d="M-14 6 L -9 -6 Q 0 -10 9 -6 L 14 6 Z" fill="#2a2018"/><path d="M-14 6 h28" stroke="#c8463d" stroke-width="2"/></g>
         <text x="64" y="170" font-size="12.5" font-weight="600" fill="#fff">smart-parking-project</text>
