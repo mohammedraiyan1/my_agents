@@ -27,7 +27,7 @@ These cards are redrawn from [`data/colony.json`](data/colony.json) every time t
 
 ## What you're looking at
 
-<img src="assets/readme/hero.jpg" width="49%" alt="The NexHire majlis in the afternoon: sheikhs on a patterned carpet before a red-walled tent, camels and black goat-hair tents in the dunes behind"> <img src="assets/readme/sheikhs.jpg" width="49%" alt="Close-up of two sheikhs in thobes, bishts and ghutras inside the majlis, a brass dallah coffee pot on the carpet">
+<img src="assets/readme/hero.jpg" width="49%" alt="The NexHire majlis in the afternoon: sheikhs on a patterned carpet before a red-walled tent, a camel resting nearby, and beyond them the white rails, grandstand and timing tower of the camel racing track"> <img src="assets/readme/sheikhs.jpg" width="49%" alt="Close-up of sheikhs in thobes, bishts and ghutras inside the majlis, a brass dallah coffee pot on the carpet behind them">
 
 - **Homes are repos.** Each repo gets a black goat-hair tent. As agents work in it, it grows: a **majlis** at 5 agent sessions, a **fort** at 20, a **palace** at 60.
 - **Sheikhs are agent sessions.** Each one shows what its agent is doing:
@@ -43,6 +43,7 @@ These cards are redrawn from [`data/colony.json`](data/colony.json) every time t
 - **The wind moves the sand.** When it gusts, sand streams off the dune crests in thin veils that glow when you look toward the sun. Each crest has its own gusts.
 - **A camel racing track.** Next to every sand camp is a groomed oval with white rails, a grandstand, a timing tower and a finish line. By day, racing camels gallop round it in their owners' silks with robot jockeys on their backs, kicking up dust. The owners follow in white 4x4s on the road inside the rails. Press **🐪 Race track** to watch: press once for the whole track, and again to stand at the finish line.
 
+<img src="assets/readme/race.webp" width="49%" alt="Racing camels in coloured silks, robot jockeys on their backs, charge toward the finish line and the grandstand in a cloud of dust, while their owners' white 4x4s keep pace on the road inside the rails"> <img src="assets/readme/sand.webp" width="49%" alt="Thin veils of sand streaming off the crests of tall dunes in the wind, glowing in the low sun">
 ## How it stays live
 
 ```

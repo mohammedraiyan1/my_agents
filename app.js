@@ -5314,7 +5314,7 @@ async function main() {
   composer.render();
   const L = $('loading');
   if (L) { L.style.opacity = '0'; setTimeout(() => L.remove(), 800); }
-  window.__mock = { loadMs: Math.round(performance.now()), composer, gtao, life: () => LIFE, cg: () => campGroup, bots, homes, goView, viewFor, setPlace, scene, groundAt, place: () => placeKey, U, renderer, camera, controls, key, colony: () => colony, VILLAGE: () => VILLAGE, track: () => TRACK, setTime: (h) => { timeH = h; timeChanged = true; }, poke: (i) => poke(bots[i]), salam: () => ensureAudio().then(salamAll) };
+  window.__mock = { loadMs: Math.round(performance.now()), composer, gtao, life: () => LIFE, cg: () => campGroup, bots, homes, goView, viewFor, setPlace, scene, groundAt, place: () => placeKey, U, renderer, camera, controls, key, colony: () => colony, VILLAGE: () => VILLAGE, track: () => TRACK, hold: (v) => { capHold = v; }, step: (ms = 1000 / 30) => frame(lastFrame + ms, true), setTime: (h) => { timeH = h; timeChanged = true; }, poke: (i) => poke(bots[i]), salam: () => ensureAudio().then(salamAll) };
   updateSummary();
   setInterval(pollColony, /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? 4000 : 60000); // live scanner locally; the published snapshot changes far less often
   lastFrame = performance.now();
@@ -5383,10 +5383,10 @@ function setRenderScale(k) {
   U.uPixelRatio.value = p;
 }
 
-let lastFrame = 0, broken = false, fpsN = 0, fpsT = 0;
+let lastFrame = 0, broken = false, fpsN = 0, fpsT = 0, capHold = false; // capHold: frames stepped by hand, for recording clips
 function loop(now, viaTimer) {
   raf(loop);
-  if (broken) return;
+  if (broken || capHold) return;
   try { frame(now, viaTimer); } catch (e) { broken = true; console.error(e); showError(e); }
 }
 function frame(now, viaTimer) {
