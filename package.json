@@ -1,0 +1,17 @@
+{
+  "name": "my-agents",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A living desert colony: every GitHub repo is a home, every AI agent session a sheikh at work.",
+  "type": "module",
+  "license": "MIT",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "serve": "node scripts/serve.mjs",
+    "scan": "node scripts/scan.mjs",
+    "live": "node scripts/live.mjs",
+    "widgets": "node scripts/widgets.mjs",
+    "refresh": "node scripts/refresh-repos.mjs",
+    "check": "node --input-type=module --check < app.js && for f in scripts/*.mjs; do node --check $f || exit 1; done"
+  }
+}

@@ -1,0 +1,25 @@
+name: Check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    paths-ignore: ['data/**', 'assets/readme/**']
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Syntax
+        run: npm run check
+      - name: Widgets build from the data
+        run: node scripts/widgets.mjs
+      - name: Data is valid
+        run: node -e "const c=require('./data/colony.json'); if(!Array.isArray(c.homes)||!c.counts) throw new Error('bad colony.json'); console.log(c.counts)"

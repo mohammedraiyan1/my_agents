@@ -1,0 +1,40 @@
+name: Live colony
+
+# Every three hours: refresh the repo list from GitHub, age the agent sessions, redraw the README widgets.
+# Agent sessions themselves arrive when the owner runs `npm run live` on their Mac.
+on:
+  schedule:
+    - cron: '17 */3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: live-colony
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Refresh repos and widgets
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          COLONY_TOKEN: ${{ secrets.COLONY_TOKEN }}
+        run: |
+          node scripts/refresh-repos.mjs
+          node scripts/widgets.mjs
+      - name: Commit if anything changed
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add data/colony.json assets/readme
+          if git diff --cached --quiet; then echo 'nothing changed'; exit 0; fi
+          git commit -m "colony: refresh $(date -u +'%Y-%m-%d %H:%M') UTC"
+          git pull --rebase --quiet
+          git push
