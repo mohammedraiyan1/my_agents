@@ -63,7 +63,7 @@
   </g>
   <g font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif">
     <text x="24" y="38" font-size="16" font-weight="700" fill="#fff">The sheikhs at work</text>
-    <text x="24" y="56" font-size="11.5" fill="#d8e2ee">16 agent sessions · 5 awake · updated 2026-12-07 02:33 UTC</text>
+    <text x="24" y="56" font-size="11.5" fill="#d8e2ee">16 agent sessions · 5 awake · updated 2026-12-07 13:22 UTC</text>
     <g transform="translate(24 70)"><g class="rise" style="animation-delay:0.15s">
       <rect x="-8" y="0" width="398" height="56" rx="10" fill="#0b1220" fill-opacity="0.55"/>
       <g transform="translate(22 51)"><g class="sheikh s-blocked" style="animation-delay:0s" >
@@ -87,7 +87,7 @@
     
   </g></g>
       <text x="54" y="22" font-size="13" font-weight="600" fill="#fff">NexHire UI/UX modernization with animations</text>
-      <text x="54" y="40" font-size="11" fill="#b9c6d4"><tspan fill="#ef5350" font-weight="600">stuck</tspan> · NexHire · 40 h ago · claude-opus-5-5</text></g></g><g transform="translate(454 70)"><g class="rise" style="animation-delay:0.22999999999999998s">
+      <text x="54" y="40" font-size="11" fill="#b9c6d4"><tspan fill="#ef5350" font-weight="600">stuck</tspan> · NexHire · 2 days ago · claude-opus-5-5</text></g></g><g transform="translate(454 70)"><g class="rise" style="animation-delay:0.22999999999999998s">
       <rect x="-8" y="0" width="398" height="56" rx="10" fill="#0b1220" fill-opacity="0.55"/>
       <g transform="translate(22 51)"><g class="sheikh s-waiting" style="animation-delay:0.35s" >
     <ellipse cx="0" cy="1" rx="13" ry="3" fill="#000" opacity="0.25"/>
@@ -110,7 +110,7 @@
     
   </g></g>
       <text x="54" y="22" font-size="13" font-weight="600" fill="#fff">NexHire: re-run interview test kit on fresh f…</text>
-      <text x="54" y="40" font-size="11" fill="#b9c6d4"><tspan fill="#f5b942" font-weight="600">waiting for you</tspan> · NexHire · 17 h ago · claude-opus-5-5</text></g></g><g transform="translate(24 134)"><g class="rise" style="animation-delay:0.31s">
+      <text x="54" y="40" font-size="11" fill="#b9c6d4"><tspan fill="#f5b942" font-weight="600">waiting for you</tspan> · NexHire · 28 h ago · claude-opus-5-5</text></g></g><g transform="translate(24 134)"><g class="rise" style="animation-delay:0.31s">
       <rect x="-8" y="0" width="398" height="56" rx="10" fill="#0b1220" fill-opacity="0.55"/>
       <g transform="translate(22 51)"><g class="sheikh s-idle" style="animation-delay:0.7s" >
     <ellipse cx="0" cy="1" rx="13" ry="3" fill="#000" opacity="0.25"/>
@@ -133,7 +133,7 @@
     
   </g></g>
       <text x="54" y="22" font-size="13" font-weight="600" fill="#fff">Fix parallel AI-interview answers race</text>
-      <text x="54" y="40" font-size="11" fill="#b9c6d4"><tspan fill="#9fb3c8" font-weight="600">idle</tspan> · NexHire · 15 h ago · claude-opus-5-5</text></g></g><g transform="translate(454 134)"><g class="rise" style="animation-delay:0.39s">
+      <text x="54" y="40" font-size="11" fill="#b9c6d4"><tspan fill="#9fb3c8" font-weight="600">idle</tspan> · NexHire · 26 h ago · claude-opus-5-5</text></g></g><g transform="translate(454 134)"><g class="rise" style="animation-delay:0.39s">
       <rect x="-8" y="0" width="398" height="56" rx="10" fill="#0b1220" fill-opacity="0.55"/>
       <g transform="translate(22 51)"><g class="sheikh s-idle" style="animation-delay:1.0499999999999998s" >
     <ellipse cx="0" cy="1" rx="13" ry="3" fill="#000" opacity="0.25"/>
@@ -156,7 +156,7 @@
     
   </g></g>
       <text x="54" y="22" font-size="13" font-weight="600" fill="#fff">Fix parallel AI-interview answers race (fork)</text>
-      <text x="54" y="40" font-size="11" fill="#b9c6d4"><tspan fill="#9fb3c8" font-weight="600">idle</tspan> · NexHire · 15 h ago · claude-opus-5-5</text></g></g><g transform="translate(24 198)"><g class="rise" style="animation-delay:0.47s">
+      <text x="54" y="40" font-size="11" fill="#b9c6d4"><tspan fill="#9fb3c8" font-weight="600">idle</tspan> · NexHire · 26 h ago · claude-opus-5-5</text></g></g><g transform="translate(24 198)"><g class="rise" style="animation-delay:0.47s">
       <rect x="-8" y="0" width="398" height="56" rx="10" fill="#0b1220" fill-opacity="0.55"/>
       <g transform="translate(22 51)"><g class="sheikh s-idle" style="animation-delay:1.4s" >
     <ellipse cx="0" cy="1" rx="13" ry="3" fill="#000" opacity="0.25"/>
@@ -179,7 +179,7 @@
     
   </g></g>
       <text x="54" y="22" font-size="13" font-weight="600" fill="#fff">Fix parallel AI-interview answers race</text>
-      <text x="54" y="40" font-size="11" fill="#b9c6d4"><tspan fill="#9fb3c8" font-weight="600">idle</tspan> · NexHire · 18 h ago</text></g></g><g transform="translate(454 198)"><g class="rise" style="animation-delay:0.55s">
+      <text x="54" y="40" font-size="11" fill="#b9c6d4"><tspan fill="#9fb3c8" font-weight="600">idle</tspan> · NexHire · 29 h ago</text></g></g><g transform="translate(454 198)"><g class="rise" style="animation-delay:0.55s">
       <rect x="-8" y="0" width="398" height="56" rx="10" fill="#0b1220" fill-opacity="0.55"/>
       <g transform="translate(22 51)"><g class="sheikh s-sleeping" style="animation-delay:0s" >
     <ellipse cx="0" cy="1" rx="13" ry="3" fill="#000" opacity="0.25"/>
