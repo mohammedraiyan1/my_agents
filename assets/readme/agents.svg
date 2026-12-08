@@ -63,42 +63,19 @@
   </g>
   <g font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif">
     <text x="24" y="38" font-size="16" font-weight="700" fill="#fff">The sheikhs at work</text>
-    <text x="24" y="56" font-size="11.5" fill="#d8e2ee">16 agent sessions · 5 awake · updated 2026-12-08 04:22 UTC</text>
+    <text x="24" y="56" font-size="11.5" fill="#d8e2ee">16 agent sessions · 4 awake · updated 2026-12-08 18:23 UTC</text>
     <g transform="translate(24 70)"><g class="rise" style="animation-delay:0.15s">
       <rect x="-8" y="0" width="398" height="56" rx="10" fill="#0b1220" fill-opacity="0.55"/>
-      <g transform="translate(22 51)"><g class="sheikh s-blocked" style="animation-delay:0s" >
+      <g transform="translate(22 51)"><g class="sheikh s-waiting" style="animation-delay:0s" >
     <ellipse cx="0" cy="1" rx="13" ry="3" fill="#000" opacity="0.25"/>
-    <g transform="rotate(8)">
+    <g >
       <path d="M-11 0 C -12 -16, -11 -30, -6 -34 L 6 -34 C 11 -30, 12 -16, 11 0 Z" fill="#f4f1ea"/>
       <path d="M0 -33 V -12" stroke="#c9a24a" stroke-width="1" opacity="0.8"/>
       <path d="M-8 -30 l-3 14" stroke="#f4f1ea" stroke-width="5.5" stroke-linecap="round"/>
-      <path d="M8 -30 l3 14" stroke="#f4f1ea" stroke-width="5.5" stroke-linecap="round"/>
+      <path class="wave" d="M8 -30 l9 -12" stroke="#f4f1ea" stroke-width="5.5" stroke-linecap="round"/><circle class="wave" cx="17" cy="-43" r="2.6" fill="#c68a5e"/>
       <g class="head">
         <path d="M-11 -36 C -12 -48, -6 -54, 0 -54 C 6 -54, 12 -48, 11 -36 L 9 -31 L -9 -31 Z" fill="#f7f5f0"/>
         <ellipse cx="0" cy="-42" rx="6.6" ry="7.4" fill="#c68a5e"/>
-        <path d="M-6.4 -40 C -6 -33, -2 -31.5, 0 -31.5 C 2 -31.5, 6 -33, 6.4 -40 C 4 -37, -4 -37, -6.4 -40 Z" fill="#2e241e"/>
-        <circle cx="-2.6" cy="-43" r="1" fill="#2a1a10"/><circle cx="2.6" cy="-43" r="1" fill="#2a1a10"/>
-        <path d="M-3.5 -46.6 q1 -1 2.4 -0.4 M1.1 -47 q1.4 -0.6 2.4 0.4" stroke="#241a12" stroke-width="0.8" fill="none"/>
-        <ellipse cx="0" cy="-50.5" rx="8.4" ry="2.3" fill="none" stroke="#151515" stroke-width="2"/>
-      </g>
-    </g>
-    
-    <circle class="dot" cx="13" cy="-50" r="3.6" fill="#ef5350" stroke="#0b1220" stroke-width="1.2"/>
-    
-  </g></g>
-      <text x="54" y="22" font-size="13" font-weight="600" fill="#fff">NexHire UI/UX modernization with animations</text>
-      <text x="54" y="40" font-size="11" fill="#b9c6d4"><tspan fill="#ef5350" font-weight="600">stuck</tspan> · NexHire · 3 days ago · claude-opus-5-5</text></g></g><g transform="translate(454 70)"><g class="rise" style="animation-delay:0.22999999999999998s">
-      <rect x="-8" y="0" width="398" height="56" rx="10" fill="#0b1220" fill-opacity="0.55"/>
-      <g transform="translate(22 51)"><g class="sheikh s-waiting" style="animation-delay:0.35s" >
-    <ellipse cx="0" cy="1" rx="13" ry="3" fill="#000" opacity="0.25"/>
-    <g >
-      <path d="M-11 0 C -12 -16, -11 -30, -6 -34 L 6 -34 C 11 -30, 12 -16, 11 0 Z" fill="#e8dcc6"/>
-      <path d="M0 -33 V -12" stroke="#c9a24a" stroke-width="1" opacity="0.8"/>
-      <path d="M-8 -30 l-3 14" stroke="#e8dcc6" stroke-width="5.5" stroke-linecap="round"/>
-      <path class="wave" d="M8 -30 l9 -12" stroke="#e8dcc6" stroke-width="5.5" stroke-linecap="round"/><circle class="wave" cx="17" cy="-43" r="2.6" fill="#b07650"/>
-      <g class="head">
-        <path d="M-11 -36 C -12 -48, -6 -54, 0 -54 C 6 -54, 12 -48, 11 -36 L 9 -31 L -9 -31 Z" fill="#c8463d"/>
-        <ellipse cx="0" cy="-42" rx="6.6" ry="7.4" fill="#b07650"/>
         <path d="M-6.4 -40 C -6 -33, -2 -31.5, 0 -31.5 C 2 -31.5, 6 -33, 6.4 -40 C 4 -37, -4 -37, -6.4 -40 Z" fill="#2e241e"/>
         <circle cx="-2.6" cy="-43" r="1" fill="#2a1a10"/><circle cx="2.6" cy="-43" r="1" fill="#2a1a10"/>
         <path d="M-3.5 -46.6 q1 -1 2.4 -0.4 M1.1 -47 q1.4 -0.6 2.4 0.4" stroke="#241a12" stroke-width="0.8" fill="none"/>
@@ -110,7 +87,30 @@
     
   </g></g>
       <text x="54" y="22" font-size="13" font-weight="600" fill="#fff">NexHire: re-run interview test kit on fresh f…</text>
-      <text x="54" y="40" font-size="11" fill="#b9c6d4"><tspan fill="#f5b942" font-weight="600">waiting for you</tspan> · NexHire · 43 h ago · claude-opus-5-5</text></g></g><g transform="translate(24 134)"><g class="rise" style="animation-delay:0.31s">
+      <text x="54" y="40" font-size="11" fill="#b9c6d4"><tspan fill="#f5b942" font-weight="600">waiting for you</tspan> · NexHire · 2 days ago · claude-opus-5-5</text></g></g><g transform="translate(454 70)"><g class="rise" style="animation-delay:0.22999999999999998s">
+      <rect x="-8" y="0" width="398" height="56" rx="10" fill="#0b1220" fill-opacity="0.55"/>
+      <g transform="translate(22 51)"><g class="sheikh s-idle" style="animation-delay:0.35s" >
+    <ellipse cx="0" cy="1" rx="13" ry="3" fill="#000" opacity="0.25"/>
+    <g >
+      <path d="M-11 0 C -12 -16, -11 -30, -6 -34 L 6 -34 C 11 -30, 12 -16, 11 0 Z" fill="#e8dcc6"/>
+      <path d="M0 -33 V -12" stroke="#c9a24a" stroke-width="1" opacity="0.8"/>
+      <path d="M-8 -30 l-3 14" stroke="#e8dcc6" stroke-width="5.5" stroke-linecap="round"/>
+      <path d="M8 -30 l3 14" stroke="#e8dcc6" stroke-width="5.5" stroke-linecap="round"/>
+      <g class="head">
+        <path d="M-11 -36 C -12 -48, -6 -54, 0 -54 C 6 -54, 12 -48, 11 -36 L 9 -31 L -9 -31 Z" fill="#c8463d"/>
+        <ellipse cx="0" cy="-42" rx="6.6" ry="7.4" fill="#b07650"/>
+        <path d="M-6.4 -40 C -6 -33, -2 -31.5, 0 -31.5 C 2 -31.5, 6 -33, 6.4 -40 C 4 -37, -4 -37, -6.4 -40 Z" fill="#2e241e"/>
+        <circle cx="-2.6" cy="-43" r="1" fill="#2a1a10"/><circle cx="2.6" cy="-43" r="1" fill="#2a1a10"/>
+        <path d="M-3.5 -46.6 q1 -1 2.4 -0.4 M1.1 -47 q1.4 -0.6 2.4 0.4" stroke="#241a12" stroke-width="0.8" fill="none"/>
+        <ellipse cx="0" cy="-50.5" rx="8.4" ry="2.3" fill="none" stroke="#151515" stroke-width="2"/>
+      </g>
+    </g>
+    
+    <circle class="dot" cx="13" cy="-50" r="3.6" fill="#9fb3c8" stroke="#0b1220" stroke-width="1.2"/>
+    
+  </g></g>
+      <text x="54" y="22" font-size="13" font-weight="600" fill="#fff">Fix parallel AI-interview answers race</text>
+      <text x="54" y="40" font-size="11" fill="#b9c6d4"><tspan fill="#9fb3c8" font-weight="600">idle</tspan> · NexHire · 2 days ago · claude-opus-5-5</text></g></g><g transform="translate(24 134)"><g class="rise" style="animation-delay:0.31s">
       <rect x="-8" y="0" width="398" height="56" rx="10" fill="#0b1220" fill-opacity="0.55"/>
       <g transform="translate(22 51)"><g class="sheikh s-idle" style="animation-delay:0.7s" >
     <ellipse cx="0" cy="1" rx="13" ry="3" fill="#000" opacity="0.25"/>
@@ -132,8 +132,8 @@
     <circle class="dot" cx="13" cy="-50" r="3.6" fill="#9fb3c8" stroke="#0b1220" stroke-width="1.2"/>
     
   </g></g>
-      <text x="54" y="22" font-size="13" font-weight="600" fill="#fff">Fix parallel AI-interview answers race</text>
-      <text x="54" y="40" font-size="11" fill="#b9c6d4"><tspan fill="#9fb3c8" font-weight="600">idle</tspan> · NexHire · 41 h ago · claude-opus-5-5</text></g></g><g transform="translate(454 134)"><g class="rise" style="animation-delay:0.39s">
+      <text x="54" y="22" font-size="13" font-weight="600" fill="#fff">Fix parallel AI-interview answers race (fork)</text>
+      <text x="54" y="40" font-size="11" fill="#b9c6d4"><tspan fill="#9fb3c8" font-weight="600">idle</tspan> · NexHire · 2 days ago · claude-opus-5-5</text></g></g><g transform="translate(454 134)"><g class="rise" style="animation-delay:0.39s">
       <rect x="-8" y="0" width="398" height="56" rx="10" fill="#0b1220" fill-opacity="0.55"/>
       <g transform="translate(22 51)"><g class="sheikh s-idle" style="animation-delay:1.0499999999999998s" >
     <ellipse cx="0" cy="1" rx="13" ry="3" fill="#000" opacity="0.25"/>
@@ -155,31 +155,31 @@
     <circle class="dot" cx="13" cy="-50" r="3.6" fill="#9fb3c8" stroke="#0b1220" stroke-width="1.2"/>
     
   </g></g>
-      <text x="54" y="22" font-size="13" font-weight="600" fill="#fff">Fix parallel AI-interview answers race (fork)</text>
-      <text x="54" y="40" font-size="11" fill="#b9c6d4"><tspan fill="#9fb3c8" font-weight="600">idle</tspan> · NexHire · 41 h ago · claude-opus-5-5</text></g></g><g transform="translate(24 198)"><g class="rise" style="animation-delay:0.47s">
+      <text x="54" y="22" font-size="13" font-weight="600" fill="#fff">Fix parallel AI-interview answers race</text>
+      <text x="54" y="40" font-size="11" fill="#b9c6d4"><tspan fill="#9fb3c8" font-weight="600">idle</tspan> · NexHire · 2 days ago</text></g></g><g transform="translate(24 198)"><g class="rise" style="animation-delay:0.47s">
       <rect x="-8" y="0" width="398" height="56" rx="10" fill="#0b1220" fill-opacity="0.55"/>
-      <g transform="translate(22 51)"><g class="sheikh s-idle" style="animation-delay:1.4s" >
+      <g transform="translate(22 51)"><g class="sheikh s-sleeping" style="animation-delay:1.4s" >
     <ellipse cx="0" cy="1" rx="13" ry="3" fill="#000" opacity="0.25"/>
     <g >
       <path d="M-11 0 C -12 -16, -11 -30, -6 -34 L 6 -34 C 11 -30, 12 -16, 11 0 Z" fill="#f4f1ea"/>
       <path d="M0 -33 V -12" stroke="#c9a24a" stroke-width="1" opacity="0.8"/>
       <path d="M-8 -30 l-3 14" stroke="#f4f1ea" stroke-width="5.5" stroke-linecap="round"/>
       <path d="M8 -30 l3 14" stroke="#f4f1ea" stroke-width="5.5" stroke-linecap="round"/>
-      <g class="head">
+      <g class="nod">
         <path d="M-11 -36 C -12 -48, -6 -54, 0 -54 C 6 -54, 12 -48, 11 -36 L 9 -31 L -9 -31 Z" fill="#c8463d"/>
         <ellipse cx="0" cy="-42" rx="6.6" ry="7.4" fill="#c68a5e"/>
         <path d="M-6.4 -40 C -6 -33, -2 -31.5, 0 -31.5 C 2 -31.5, 6 -33, 6.4 -40 C 4 -37, -4 -37, -6.4 -40 Z" fill="#2e241e"/>
-        <circle cx="-2.6" cy="-43" r="1" fill="#2a1a10"/><circle cx="2.6" cy="-43" r="1" fill="#2a1a10"/>
+        <path d="M-4 -43 h2.6 M1.4 -43 h2.6" stroke="#2a1a10" stroke-width="1"/>
         <path d="M-3.5 -46.6 q1 -1 2.4 -0.4 M1.1 -47 q1.4 -0.6 2.4 0.4" stroke="#241a12" stroke-width="0.8" fill="none"/>
         <ellipse cx="0" cy="-50.5" rx="8.4" ry="2.3" fill="none" stroke="#151515" stroke-width="2"/>
       </g>
     </g>
     
-    <circle class="dot" cx="13" cy="-50" r="3.6" fill="#9fb3c8" stroke="#0b1220" stroke-width="1.2"/>
-    
+    <circle class="dot" cx="13" cy="-50" r="3.6" fill="#5c6b7a" stroke="#0b1220" stroke-width="1.2"/>
+    <text class="zz" x="10" y="-56" font-size="8" fill="#cfe0f0" font-family="-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif">z</text>
   </g></g>
-      <text x="54" y="22" font-size="13" font-weight="600" fill="#fff">Fix parallel AI-interview answers race</text>
-      <text x="54" y="40" font-size="11" fill="#b9c6d4"><tspan fill="#9fb3c8" font-weight="600">idle</tspan> · NexHire · 44 h ago</text></g></g><g transform="translate(454 198)"><g class="rise" style="animation-delay:0.55s">
+      <text x="54" y="22" font-size="13" font-weight="600" fill="#fff">NexHire UI/UX modernization with animations</text>
+      <text x="54" y="40" font-size="11" fill="#b9c6d4"><tspan fill="#5c6b7a" font-weight="600">asleep</tspan> · NexHire · 3 days ago · claude-opus-5-5</text></g></g><g transform="translate(454 198)"><g class="rise" style="animation-delay:0.55s">
       <rect x="-8" y="0" width="398" height="56" rx="10" fill="#0b1220" fill-opacity="0.55"/>
       <g transform="translate(22 51)"><g class="sheikh s-sleeping" style="animation-delay:0s" >
     <ellipse cx="0" cy="1" rx="13" ry="3" fill="#000" opacity="0.25"/>
