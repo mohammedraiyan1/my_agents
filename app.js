@@ -3546,8 +3546,9 @@ function moonriseView() {
   let pick = null;
   for (let t = 0; t < 140; t++) {
     const a = rr() * Math.PI * 2, d = 20 + rr() * 520, s = cs + Math.cos(a) * d, q = cq + Math.sin(a) * d;
-    if (plotDist(s, q) < 4 || nearTrack(s, q, 1) || rockAt(s, q) > 0.01) continue;
-    const g = groundAt(s, q); if (Math.abs(g) > 6) continue;
+    if (plotDist(s, q) < 4 || nearTrack(s, q, 1)) continue;
+    if ((PL.sea && q < seaCoast(s) + 6) || (PL.pool && poolDist(s, q, PL.pool) < 2)) continue; // not out on the water
+    const g = groundAt(s, q); if (Math.abs(g) > 6 || rockAt(s, q) > 0.01) continue;
     const w = campToWorld(s, 0, q), eye = g + 2.2;
     let h = 18, M = moonAt(h), hz = null;
     for (let it = 0; it < 2 && h !== null; it++) { // the moon's bearing moves with the hour, so settle it twice
