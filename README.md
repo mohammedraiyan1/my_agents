@@ -48,7 +48,7 @@ These cards are redrawn from [`data/colony.json`](data/colony.json) every time t
 - **Wadi Rum.** The valley where the big desert films are shot. Sheer sandstone cliffs rise hundreds of metres out of red sand, red at the foot and pale at the top, streaked dark where rain runs down. There's a natural rock arch behind the camp, and the daylight is bleached and hazy.
 - **Moonrise.** Press **🌕 Moonrise** in any place. The camera walks out onto open ground, the clock runs on to evening, and a long lens frames the rising moon just over a cliff top (or, in the dunes, over a crest), the way photographers shoot it.
 
-<img src="assets/readme/rum.jpg" width="49%" alt="Sheikhs in thobes on a patterned carpet outside a white three-peaked majlis tent in Wadi Rum, a red sandstone arch on the sand behind them and a sheer cliff, red below and pale above, filling the sky"> <img src="assets/readme/moonrise.jpg" width="49%" alt="Through a long lens, a huge full moon sits just above the dark cliff line of Wadi Rum in a deep blue evening sky">
+<img src="assets/readme/rum.jpg" width="49%" alt="Sheikhs in thobes on a patterned carpet outside a white three-peaked majlis tent in Wadi Rum, a red sandstone arch on the sand behind them and a sheer cliff, red below and pale above, filling the sky"> <img src="assets/readme/moonrise.jpg" width="49%" alt="Through a long lens, a huge full moon rises half hidden behind the dark cliff line of Wadi Rum in a deep blue evening sky">
 ## How it stays live
 
 ```
