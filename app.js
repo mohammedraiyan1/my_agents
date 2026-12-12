@@ -285,7 +285,11 @@ function canyonRock(rel, r, x, z) {
   const st = 26, f = H / st, fi = Math.floor(f), ff = f - fi;
   return lerp(H, (fi + ff * ff * ff * ff) * st, 0.55 * k);
 }
-const rockAt = (s, q) => { if (!PL.canyon) return 0; groundAt(s, q); return lastTone; }; // 0 on sand, 1 on the canyon's rock
+// duneHeight works out the ground's tone (lastTone) alongside its height. Read the two together through heightTone,
+// never lastTone on its own, so nothing that runs or caches in between can hand back another spot's tone.
+const HT = { h: 0, tone: 0 }; // reused: copy what you need before the next call
+function heightTone(x, z) { HT.h = duneHeight(x, z); HT.tone = lastTone; return HT; }
+const rockAt = (s, q) => { if (!PL.canyon) return 0; const w = campToWorld(s, 0, q); return heightTone(w.x, w.z).tone; }; // 0 on sand, 1 on the canyon's rock
 // Khor Al Adaid: past a short beach the ground slides under the water; dunes rise again on the far shore
 const seaCoast = (s) => Math.min(-12, -19 + 5 * sn(s * 0.021 + 3.3, 1.7) + 2.5 * sn(s * 0.067 - 1.1, 4.2));
 const seaFar = (s) => -300 + 45 * sn(s * 0.0042 + 7.7, 0.3) + 15 * sn(s * 0.013, 2.2);
@@ -972,13 +976,13 @@ function buildTerrainGeometry() {
   radii.push(RMAX);
   const rings = radii.length, vcount = 1 + rings * SEG;
   const pos = new Float32Array(vcount * 3), tone = new Float32Array(vcount);
-  pos[1] = duneHeight(0, 0); tone[0] = lastTone;
+  { const t = heightTone(0, 0); pos[1] = t.h; tone[0] = t.tone; }
   let o = 1;
   for (let j = 0; j < rings; j++) {
     const r = radii[j], off = (j % 2) * 0.5;
     for (let i = 0; i < SEG; i++, o++) {
       const a = ((i + off) / SEG) * Math.PI * 2, x = Math.cos(a) * r, z = Math.sin(a) * r;
-      pos[o * 3] = x; pos[o * 3 + 1] = duneHeight(x, z); pos[o * 3 + 2] = z; tone[o] = lastTone;
+      const t = heightTone(x, z); pos[o * 3] = x; pos[o * 3 + 1] = t.h; pos[o * 3 + 2] = z; tone[o] = t.tone;
     }
   }
   const idx = new Uint32Array(SEG * 3 + (rings - 1) * SEG * 6);
@@ -3393,6 +3397,7 @@ function buildHomes(camp) {
   });
   if (homes.length) { wellGroup = buildWell(); camp.add(wellGroup); }
   if (homes.length) VILLAGE = { s0: s0 - 3, s1: s1 + 3, q0: q0 - 3, q1: Math.max(q1, PLAZA.y + 6) + 3 };
+  if (homes.length) warmMoonrise(); // the camp's outline moved: work the shot out again while it's quiet
   CAMP_C.copy(campToWorld((VILLAGE.s0 + VILLAGE.s1) / 2, 0.6, (VILLAGE.q0 + VILLAGE.q1) / 2));
   busyOrder = homes.slice();
   for (const h of homes) syncHomeBots(h);
@@ -3542,7 +3547,7 @@ function moonriseView() {
   const timeFor = (elD) => { let a = 14, b = 23.5; for (let i = 0; i < 30; i++) { const m = (a + b) / 2; if (sunAt(m).el / D2R > elD) a = m; else b = m; } return (a + b) / 2; }; // the evening, sun going down
   const horizon = (x, z, eye, az) => { // the highest angle the ground reaches along a bearing, and how far off
     const dx = Math.sin(az), dz = -Math.cos(az); let best = -1, bd = 0;
-    for (let r = 40; r < 1750; r *= 1.045) { const a = Math.atan2(duneHeight(x + dx * r, z + dz * r) - eye, r); if (a > best) { best = a; bd = r; } }
+    for (let r = 40; r < 1750; r *= 1.06) { const a = Math.atan2(duneHeight(x + dx * r, z + dz * r) - eye, r); if (a > best) { best = a; bd = r; } }
     return [best, bd];
   };
   let pick = null;
@@ -3577,11 +3582,20 @@ function moonriseView() {
 }
 // Run the clock to an hour the short way round, so 02:00 to 19:30 goes back through the night, not forward through a whole day
 function tweenTime(to, dur) { timeTween = { from: timeH, to: timeH + ((((to - timeH) % 24) + 36) % 24) - 12, s: T, dur }; }
+// The Moonrise shot depends only on the place, the camp's layout and the arch, so it's worked out once, in a quiet
+// moment after the place is built, and the button just flies there.
+let moonCache = null;
+function moonriseShot() {
+  const V = VILLAGE, k = [placeKey, V.s0, V.s1, V.q0, V.q1, rumArch ? rumArch.s : ''].join();
+  if (!moonCache || moonCache.k !== k) moonCache = { k, v: moonriseView() };
+  return moonCache.v;
+}
+function warmMoonrise() { (window.requestIdleCallback || ((f) => setTimeout(f, 1500)))(() => moonriseShot(), { timeout: 5000 }); }
 function goView(name) {
   let v = null;
   if (name === 'all') v = viewFor('all');
   else if (name === 'moonrise') {
-    v = moonriseView();
+    v = moonriseShot();
     if (!v) { toast('No clear view of the moon from here'); return; }
     cycling = false; updateCycleBtn();
     tweenTime(v.time, 1.6);
@@ -5176,7 +5190,7 @@ function buildLife(k) {
     const im = new THREE.InstancedMesh(nebkhaGeo(), terrain.material, mounds.length), M4 = new THREE.Matrix4(), Q4 = new THREE.Quaternion().setFromAxisAngle(UP, -0.24), S4 = new THREE.Vector3(), P4 = new THREE.Vector3();
     const tones = new Float32Array(mounds.length);
     mounds.forEach(([s, y, q, sc, mk], i) => {
-      const r = sc * mk * (0.6 + rr() * 0.3), w = campToWorld(s, 0, q); duneHeight(w.x, w.z); tones[i] = lastTone; // the sand's own tone just there
+      const r = sc * mk * (0.6 + rr() * 0.3), w = campToWorld(s, 0, q); tones[i] = heightTone(w.x, w.z).tone; // the sand's own tone just there (in the canyon, the rock mask: ~0, as plants keep off rock)
       im.setMatrixAt(i, M4.compose(P4.set(s, y - 0.03, q), Q4, S4.set(r, r * (0.16 + rr() * 0.1), r)));
     });
     im.geometry.deleteAttribute('aTone'); im.geometry.setAttribute('aTone', new THREE.InstancedBufferAttribute(tones, 1));
@@ -5339,6 +5353,7 @@ async function setPlace(k) {
     goView('all');
     collectLamps(); collectDetail();
     try { await renderer.compileAsync(scene, camera); } catch (e) { /* it compiles on the first frame instead */ }
+    warmMoonrise();
   } finally {
     await nextFrame();
     $('veil').classList.remove('show');
@@ -5504,6 +5519,7 @@ async function main() {
   await nextFrame();
   applyPlace(placeKey);
   { const v = viewFor('all'); camera.position.copy(v.pos); controls.target.copy(v.tgt); controls.update(); }
+  warmMoonrise();
 
   // post: HDR target with MSAA, gentle bloom, ACES at the end
   const rt = new THREE.WebGLRenderTarget(innerWidth * dpr, innerHeight * dpr, { type: THREE.HalfFloatType, samples: 4 });
