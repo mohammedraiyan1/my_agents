@@ -82,7 +82,7 @@ function profBlur(u, k, d) {
 const W2 = WIND + 1.05, CW2 = Math.cos(W2), SW2 = Math.sin(W2);
 
 // ---------------------------------------------------------------- places
-// Four places to move the colony between. The homes and the bots come along; the ground, the
+// Five places to move the colony between. The homes and the bots come along; the ground, the
 // scenery and the colours change. Every place keeps the same flat ground under the homes.
 const PLACES = {
   empty: {
@@ -102,6 +102,11 @@ const PLACES = {
   wadi: { // a gravel riverbed between rocky brown mountains
     label: 'Wadi', ground: 'wadi', sand: ['#9c8264', '#c6aa84'], rock: ['#4d3a2d', '#a47c58'], fog: 0.0011, sparkle: 0.12, ripple: 0,
     build: buildWadi,
+  },
+  rum: { // Wadi Rum: red sand between sheer sandstone mountains, the valley the desert films were shot in
+    label: 'Wadi Rum', ground: 'canyon', canyon: true, sand: ['#b5663f', '#dba176'], rock: ['#7a3a25', '#d6b48c'], fog: 0.00062,
+    cw: 17, cwx: 24, cwq: 3, cws: 24, amp: 0.45, lambda: 0.8, megaNear: 120, megaFar: 460, megaAmp: 0, lowSun: 0, lowFar: 0,
+    haze: 0.32, fogTint: '#aab6c4', build: buildRum,
   },
 };
 let PL = PLACES.empty, placeKey = 'empty';
@@ -146,7 +151,8 @@ async function loadDem(k) {
     const px = g.getImageData(0, 0, N, N).data;
     let h = new Float32Array(N * N);
     for (let p = 0; p < N * N; p++) h[p] = px[p * 4] * 256 + px[p * 4 + 1] + px[p * 4 + 2] / 256 - 32768;
-    for (let pass = 0; pass < 2; pass++) { // soften the 30 m data's stair-steps
+    const canyon = !!PLACES[k].canyon;
+    for (let pass = 0; pass < (canyon ? 1 : 2); pass++) { // soften the 30 m data's stair-steps (less where the walls should stay sheer)
       const o = new Float32Array(N * N);
       for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
         let a = 0, c = 0;
@@ -160,7 +166,7 @@ async function loadDem(k) {
       return lerp(lerp(h[j * N + i], h[j * N + i + 1], fu), lerp(h[(j + 1) * N + i], h[(j + 1) * N + i + 1], fu), fv); };
     D.at = at;
     const wide = (u, v) => { let a = 0; for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) a += at(u + dx, v + dy); return a / 49; };
-    if (k !== 'khor') { // the lowest broad flat within about a kilometre and a half
+    if (k !== 'khor' && !canyon) { // the lowest broad flat within about a kilometre and a half
       const R = Math.round(1500 / D.px);
       let best = Infinity, bu = D.cx, bv = D.cy;
       for (let dv = -R; dv <= R; dv += 2) for (let du = -R; du <= R; du += 2) {
@@ -171,10 +177,51 @@ async function loadDem(k) {
       D.cx = bu; D.cy = bv;
     }
     D.h0 = wide(D.cx, D.cy);
+    if (canyon) { // the valley floor under every point: the lowest ground within about a kilometre, worked out on a coarser grid
+      const C = N / 4, R = 16, lo = new Float32Array(C * C), t = new Float32Array(C * C);
+      for (let j = 0; j < C; j++) for (let i = 0; i < C; i++) {
+        let m = 1e9;
+        for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) m = Math.min(m, h[(j * 4 + y) * N + i * 4 + x]);
+        lo[j * C + i] = m;
+      }
+      const minLine = (src, dst, di, dj) => { for (let j = 0; j < C; j++) for (let i = 0; i < C; i++) {
+        let m = 1e9;
+        for (let d = -R; d <= R; d++) { const ii = i + d * di, jj = j + d * dj; if (ii >= 0 && jj >= 0 && ii < C && jj < C) m = Math.min(m, src[jj * C + ii]); }
+        dst[j * C + i] = m;
+      } };
+      minLine(lo, t, 1, 0); minLine(t, lo, 0, 1);
+      // the floor slopes, so the lowest point is not the floor everywhere: average the ground that lies near that lowest
+      // level, over about 800 m, and the floor follows the valley as it rises and falls
+      const mean = new Float32Array(C * C), num = new Float32Array(C * C), den = new Float32Array(C * C);
+      for (let j = 0; j < C; j++) for (let i = 0; i < C; i++) {
+        let a = 0;
+        for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) a += h[(j * 4 + y) * N + i * 4 + x];
+        mean[j * C + i] = a / 16;
+        const w = 1 - smooth(18, 30, a / 16 - lo[j * C + i]);
+        num[j * C + i] = (a / 16) * w; den[j * C + i] = w;
+      }
+      const box = (src, R2) => { const a = new Float32Array(C * C), b = new Float32Array(C * C);
+        for (let j = 0; j < C; j++) for (let i = 0; i < C; i++) { let v = 0; for (let d = -R2; d <= R2; d++) { const ii = i + d; if (ii >= 0 && ii < C) v += src[j * C + ii]; } a[j * C + i] = v; }
+        for (let j = 0; j < C; j++) for (let i = 0; i < C; i++) { let v = 0; for (let d = -R2; d <= R2; d++) { const jj = j + d; if (jj >= 0 && jj < C) v += a[jj * C + i]; } b[j * C + i] = v; }
+        return b; };
+      const nb = box(num, 12), db = box(den, 12);
+      for (let o = 0; o < C * C; o++) lo[o] = db[o] > 0.5 ? nb[o] / db[o] : lo[o];
+      for (let pass = 0; pass < 3; pass++) { // soften its steps
+        for (let j = 0; j < C; j++) for (let i = 0; i < C; i++) {
+          let a = 0, c = 0;
+          for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const xx = i + dx, yy = j + dy; if (xx >= 0 && yy >= 0 && xx < C && yy < C) { a += lo[yy * C + xx]; c++; } }
+          t[j * C + i] = a / c;
+        }
+        lo.set(t);
+      }
+      D.lo = (u, v) => { u = clamp(u / 4 - 0.5, 0, C - 1.001); v = clamp(v / 4 - 0.5, 0, C - 1.001); const i = Math.floor(u), j = Math.floor(v), fu = u - i, fv = v - j;
+        return lerp(lerp(lo[j * C + i], lo[j * C + i + 1], fu), lerp(lo[(j + 1) * C + i], lo[(j + 1) * C + i + 1], fu), fv); };
+    }
     return (DEM[k] = D);
   } catch (e) { console.warn('no real ground for', k, e); return (DEM[k] = null); }
 }
 const demRel = (D, x, z) => D.at(D.cx + x / D.px, D.cy + z / D.px) - D.h0;
+const demLo = (D, x, z) => D.lo(D.cx + x / D.px, D.cy + z / D.px) - D.h0; // the canyon's floor under a point
 
 function duneHeight(x, z) {
   const s = x * CW + z * SW; // along the wind
@@ -195,6 +242,7 @@ function sandHeight(x, z, s, q) {
   const s2 = x * CW2 + z * SW2, q2 = -x * SW2 + z * CW2;
   // the small dunes and swells stay even on the open ground round the camp (only each home's own pad is flat),
   // so the valley floor rolls like real interdune sand instead of lying dead flat
+  let rockK = 0;
   let hs = (0.9 + 0.6 * sn(x * 0.006 - 2.0, z * 0.006 + 9.0)) * 0.9 * profBlur((s2 + 6 * sn(q2 * 0.02 + 7.7, s2 * 0.015)) / 23, 0.72, 0.8 / 23);
   hs += 0.35 * sn(x * 0.05, z * 0.05) + 0.6 * sn(x * 0.013 + 4.0, z * 0.013 - 2.0);
   const sx = x * CW + z * SW + 3 * sn(x * 0.04, z * 0.04); // little ripple-dunes (zibar), a few tens of cm, across the wind
@@ -203,7 +251,12 @@ function sandHeight(x, z, s, q) {
   if (D) { // the real relief, held back where the sea is
     let rel = demRel(D, x, z);
     if (P.sea) rel *= Math.max(smooth(seaCoast(s), seaCoast(s) + 45, q), smooth(seaFar(s), seaFar(s) - 45, q));
-    h += Math.max(rel, -3);
+    if (P.canyon) { // how far this point stands above the valley floor: sand below, sheer rock above
+      const r = Math.max(rel - demLo(D, x, z), 0);
+      rockK = smooth(16, 28, r + 6 * sn(x * 0.03 + 1.3, z * 0.03 - 0.7)); // sand banks up the first twenty-odd metres
+      h = h * (1 - smooth(8, 24, r)) + canyonRock(rel, r, x, z);
+      hs *= 1 - rockK;
+    } else h += Math.max(rel, -3);
   } else if (mega > 0) {
     const warpB = 120 * sn(q * 0.0012 + 1.0, s * 0.0009) + 40 * sn(q * 0.004 - 3.0, s * 0.003 + 2.0);
     const AB = (34 + 18 * sn(q * 0.0011 - 5.0, s * 0.0013 + 0.5)) * P.megaAmp;
@@ -216,10 +269,23 @@ function sandHeight(x, z, s, q) {
   const pan = 0.04 * sn(x * 0.21, z * 0.21) * smooth(2.5, 7, dist) * smooth(0, 2, plot);
   lastTone = clamp(0.32 + 0.55 * pm * flat + 0.13 * sn(x * 0.017 + 2.2, z * 0.017 - 8.1) + 0.1 * (1 - flat), 0, 1);
   h = h * flat + hs * lerp(0.4, 1, flat) * smooth(1.0, 9, plot) + pan * (1 - flat);
+  if (P.canyon) lastTone = rockK * flat; // in the canyon the tone marks the rock instead (the shader works out the sand's own)
   if (P.sea) h = seaFloor(h, s, q, P.sea.y);
   if (P.pool) h = poolBasin(h, s, q, P.pool);
   return h;
 }
+// Wadi Rum's walls: the real relief, crumpled into buttresses and gullies and stepped along its bedding
+// The 30 m elevation data rounds them into slopes; real ones go up sheer from a sand ramp, so the rise above
+// the ramp is pulled in and lifted (a cliff a hundred-odd metres high), then broken by buttresses, gullies and ledges.
+function canyonRock(rel, r, x, z) {
+  const k = smooth(18, 40, r);
+  if (k <= 0) return rel;
+  let H = rel + 120 * smooth(25, 90, r);
+  H += k * (34 * ridged(x + 517, z - 303) - 12 + 10 * ridged(x * 3.1 - 211, z * 3.1 + 97) - 3);
+  const st = 26, f = H / st, fi = Math.floor(f), ff = f - fi;
+  return lerp(H, (fi + ff * ff * ff * ff) * st, 0.55 * k);
+}
+const rockAt = (s, q) => { if (!PL.canyon) return 0; groundAt(s, q); return lastTone; }; // 0 on sand, 1 on the canyon's rock
 // Khor Al Adaid: past a short beach the ground slides under the water; dunes rise again on the far shore
 const seaCoast = (s) => Math.min(-12, -19 + 5 * sn(s * 0.021 + 3.3, 1.7) + 2.5 * sn(s * 0.067 - 1.1, 4.2));
 const seaFar = (s) => -300 + 45 * sn(s * 0.0042 + 7.7, 0.3) + 15 * sn(s * 0.013, 2.2);
@@ -461,7 +527,8 @@ float pathWear(vec2 p) {
 const TERRAIN_COLOR = /* glsl */ `
 float camDist = length(vWPos - cameraPosition);
 float grain = mix(1.0, 0.93 + 0.1 * vn2(vWPos.xz * 55.0) + 0.04 * vn2(vWPos.xz * 140.0 + 3.1), 1.0 - smoothstep(4.0, 16.0, camDist)); // soft grain, no square texels
-diffuseColor.rgb = mix(uSandA, uSandB, vTone) * grain;
+float sTone = uRock > 1.5 ? 0.2 + 0.42 * vn2(vWPos.xz * 0.004 + 5.0) + 0.24 * vn2(vWPos.xz * 0.017 - 2.0) + 0.12 * vn2(vWPos.xz * 0.06 + 1.0) : vTone; // the canyon's tone marks its rock, so its sand gets its own
+diffuseColor.rgb = mix(uSandA, uSandB, sTone) * grain;
 `;
 // Wind ripples, built into the normal (no geometry), with their real slope so light rakes them.
 const TERRAIN_NORMAL = /* glsl */ `
@@ -484,7 +551,7 @@ float trkK = 0.0, roadK = 0.0, trkDR = 0.0;
   float aa = clamp(1.0 - fwidth(ph) * 0.45, 0.0, 1.0);
   leeK = smoothstep(0.06, 0.26, dot(sandGeoNW.xz, Wd)) * (1.0 - smoothstep(0.84, 0.97, sandGeoNW.y)); // the slip face: steep and facing downwind
   float flatness = smoothstep(0.55, 0.85, sandGeoNW.y) * (1.0 - leeK);
-  wearK = uRock < 0.5 ? pathWear(vWPos.xz) * (1.0 - smoothstep(90.0, 220.0, camDist)) : 0.0;
+  wearK = (uRock < 0.5 || uRock > 1.5) ? pathWear(vWPos.xz) * (1.0 - smoothstep(90.0, 220.0, camDist)) : 0.0;
   flatness *= 1.0 - wearK; // feet and hooves flatten the ripples
   vec2 trkG = vec2(0.0);
   if (uTrackB.w > 0.5) { // the race track: groomed sand between the rails, the asphalt road inside them
@@ -511,7 +578,7 @@ float trkK = 0.0, roadK = 0.0, trkDR = 0.0;
 // What each place does to the ground: in the wadi a pebbly gravel bed and layered rock on the
 // mountains (bumped through the normal); by water, sand that turns dark and glossy where it is damp.
 const TERRAIN_PLACE = /* glsl */ `
-if (uRock > 0.5) {
+if (uRock > 0.5 && uRock < 1.5) {
   float rk = clamp(max(1.0 - smoothstep(0.62, 0.86, sandGeoNW.y), vTone * 0.8), 0.0, 1.0);
   float nearG = 1.0 - smoothstep(4.0, 16.0, camDist);
   float mott = vn2(vWPos.xz * 0.23) * 0.65 + vn2(vWPos.xz * 1.9) * 0.35;
@@ -551,7 +618,7 @@ if (uRock > 0.5) {
   normal = normalize((viewMatrix * vec4(sandNW, 0.0)).xyz);
   roughnessFactor = mix(0.92, 0.84, rk);
 }
-if (uRock < 0.5) {
+if (uRock < 0.5 || uRock > 1.5) {
   vec2 Wd2 = vec2(${CW.toFixed(5)}, ${SW.toFixed(5)}), Wp2 = vec2(-Wd2.y, Wd2.x);
   float al2 = dot(vWPos.xz, Wd2), ac2 = dot(vWPos.xz, Wp2);
   float mott = vn2(vWPos.xz * 0.011 + 3.7) * 0.55 + vn2(vWPos.xz * 0.047 - 1.3) * 0.3 + vn2(vWPos.xz * 0.21 + 9.1) * 0.15;
@@ -560,9 +627,9 @@ if (uRock < 0.5) {
   float streak = vn2(vec2(ac2 * 1.6, al2 * 0.12)) * 0.6 + vn2(vec2(ac2 * 5.0, al2 * 0.4)) * 0.4;
   sc *= 1.0 + leeK * (streak - 0.5) * 0.2 * (1.0 - smoothstep(80.0, 260.0, camDist)); // avalanche streaks down them
   sc *= 1.0 + ripTone * 0.05; // ripple crests catch a little more light, even where they're too small to shade
-  float hollow = smoothstep(0.4, 0.18, vTone) * smoothstep(0.9, 0.98, sandGeoNW.y);
+  float hollow = smoothstep(0.4, 0.18, sTone) * smoothstep(0.9, 0.98, sandGeoNW.y);
   sc = mix(sc, sc * vec3(0.92, 0.92, 0.93) + vec3(0.035, 0.032, 0.03), hollow * (0.35 + 0.4 * vn2(vWPos.xz * 0.4))); // crusted, duller ground between the dunes
-  float crest = smoothstep(0.62, 0.86, vTone) * (1.0 - leeK);
+  float crest = smoothstep(0.62, 0.86, sTone) * (1.0 - leeK);
   sc *= 1.0 + 0.05 * crest; // wind-scoured, paler near the crests
   if (wearK > 0.0) { // trodden sand: churned, a little darker and greyer, pocked with old footprints
     float pock = vn2(vWPos.xz * 7.0) * 0.6 + vn2(vWPos.xz * 19.0 + 2.0) * 0.4;
@@ -583,6 +650,32 @@ if (uRock < 0.5) {
     sc = mix(sc, mix(ap, sc, drift), roadK);
   }
   diffuseColor.rgb = sc;
+}
+if (uRock > 1.5) { // Wadi Rum: sandstone walls standing straight out of the sand
+  float steep = 1.0 - smoothstep(0.42, 0.8, sandGeoNW.y);
+  float rk = clamp(vTone * (0.55 + 0.45 * steep) + steep * smoothstep(0.02, 0.25, vTone), 0.0, 1.0);
+  float hy = vWPos.y;
+  // red-brown sandstone low down, pale buff above, in beds of uneven thickness
+  float bed = hy * 0.16 + 1.3 * vn2(vWPos.xz * 0.011);
+  float layer = vn2(vec2(bed, 2.3)) * 0.7 + vn2(vec2(bed * 3.3, 6.1)) * 0.3;
+  float up = smoothstep(150.0, 260.0, hy + 60.0 * vn2(vWPos.xz * 0.004 + 1.7));
+  vec3 rockC = mix(mix(uRockA, uRockA * vec3(1.28, 1.12, 1.0), layer), mix(uRockB * vec3(0.9, 0.85, 0.8), uRockB, layer), up);
+  // desert varnish: dark streaks running down the steep faces
+  float vs = vn2(vec2((vWPos.x - vWPos.z) * 0.11, hy * 0.008)) * 0.65 + vn2(vec2((vWPos.x + vWPos.z) * 0.4, hy * 0.03)) * 0.35;
+  rockC *= mix(1.0, 0.5, smoothstep(0.58, 0.86, vs) * steep);
+  rockC *= mix(1.04, 0.8, steep);
+  rockC = mix(rockC, diffuseColor.rgb * 0.95, (1.0 - steep) * (1.0 - steep) * 0.45 * (1.0 - 0.6 * up)); // sand lying on the ledges
+  rockC *= 0.86 + 0.28 * vn2(vec2(vWPos.x + hy * 0.6, vWPos.z) * 0.7);
+  diffuseColor.rgb = mix(diffuseColor.rgb, rockC * grain, rk);
+  float bfar = 1.0 - smoothstep(30.0, 220.0, camDist);
+  float bh = rk * bfar * (vn2(vWPos.xz * 0.9 + hy * 0.4) * 0.35 + vn2(vWPos.xz * 3.7 - hy) * 0.08);
+  vec3 dpx = dFdx(vWPos), dpy = dFdy(vWPos);
+  float dhx = dFdx(bh), dhy = dFdy(bh);
+  vec3 r1 = cross(dpy, sandNW), r2 = cross(sandNW, dpx);
+  float det = dot(dpx, r1);
+  sandNW = normalize(abs(det) * sandNW - sign(det) * (dhx * r1 + dhy * r2));
+  normal = normalize((viewMatrix * vec4(sandNW, 0.0)).xyz);
+  roughnessFactor = mix(roughnessFactor, 0.86, rk);
 }
 if (uWet.y > 0.0) {
   float wet = smoothstep(uWet.x + uWet.y, uWet.x + 0.03, vWPos.y);
@@ -684,11 +777,11 @@ void main() {
     if (uMoonVis > 0.0) {
       float mm = dot(d, uMoonDir);
       vec3 mr = d - uMoonDir * mm;
-      float disk = smoothstep(0.999935, 0.999965, mm);
-      float maria = 0.72 + 0.28 * fbm(mr * 900.0);
+      float disk = smoothstep(0.9999406, 0.999949, mm); // a crisp edge: the long lens shows it
+      float maria = (1.0 - 0.5 * smoothstep(0.44, 0.6, fbm(mr * 380.0 + 3.0))) * (0.94 + 0.06 * fbm(mr * 2400.0)) * (0.82 + 0.18 * sqrt(max(0.0, 1.0 - dot(mr, mr) / 1.1e-4))); // dark seas on the bright highlands, a little darker at the rim
       vec3 moonTint = mix(vec3(1.0, 0.66, 0.42), vec3(1.0, 0.97, 0.9), smoothstep(0.0, 0.16, uMoonDir.y));
       // by day the moon is only a little brighter than the sky around it
-      col += moonTint * disk * maria * mix(0.42, 2.4, uNight) * uMoonVis * uSunDisk;
+      col += moonTint * disk * maria * mix(0.42, 1.1, uNight) * uMoonVis * uSunDisk;
       col += vec3(0.55, 0.62, 0.8) * (pow(max(mm, 0.0), 900.0) * 0.25 + pow(max(mm, 0.0), 40.0) * 0.035) * uMoonVis * mix(0.15, 1.0, uNight);
     }
   }
@@ -731,7 +824,7 @@ function makeTerrainMaterial() {
       .replace('#include <fog_fragment>', TERRAIN_FOG);
     if (!LB_PATCHED) sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_end>', LIGHTS_END_FALLBACK);
   };
-  m.customProgramCacheKey = () => 'terrain-v5';
+  m.customProgramCacheKey = () => 'terrain-v6';
   return m;
 }
 
@@ -2461,7 +2554,7 @@ function acaciaParts(rr, x, y, z, sc, bark, leaf) {
 }
 
 // ---- a boulder: a lumpy ball with a few flat broken faces, squashed, darker where it meets the ground
-function boulderGeo(rr, r) {
+function boulderGeo(rr, r, red = false) { // red: Wadi Rum's sandstone
   let g = new THREE.IcosahedronGeometry(1, 2);
   g.deleteAttribute('uv'); g.deleteAttribute('normal');
   g = mergeVertices(g);
@@ -2475,7 +2568,8 @@ function boulderGeo(rr, r) {
     p.setXYZ(i, v.x * r, v.y * r * squash, v.z * r);
   }
   g.computeVertexNormals();
-  const col = new Float32Array(p.count * 3), base = new THREE.Color().setHSL(0.06 + rr() * 0.04, 0.16 + rr() * 0.14, 0.3 + rr() * 0.16, THREE.SRGBColorSpace);
+  const col = new Float32Array(p.count * 3), base = red ? new THREE.Color().setHSL(0.025 + rr() * 0.03, 0.4 + rr() * 0.15, 0.3 + rr() * 0.14, THREE.SRGBColorSpace)
+    : new THREE.Color().setHSL(0.06 + rr() * 0.04, 0.16 + rr() * 0.14, 0.3 + rr() * 0.16, THREE.SRGBColorSpace);
   for (let i = 0; i < p.count; i++) { const k = 0.6 + 0.4 * smooth(-0.5 * r * squash, 0.4 * r * squash, p.getY(i)); col[i * 3] = base.r * k; col[i * 3 + 1] = base.g * k; col[i * 3 + 2] = base.b * k; }
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
   return g;
@@ -2587,6 +2681,90 @@ function buildWadi() {
   return g;
 }
 
+// ---- Wadi Rum: rockfall at the foot of the walls
+function buildRum() {
+  initPlaceMaterials();
+  const rr = prng(53), g = new THREE.Group();
+  g.rotation.y = CAMP_ROT;
+  const rocks = [];
+  for (let i = 0; i < 2600 && rocks.length < 140; i++) {
+    const a = rr() * Math.PI * 2, d = 120 + rr() * 900, s = Math.cos(a) * d, q = Math.sin(a) * d;
+    if (plotDist(s, q) < 8 || nearTrack(s, q, 6)) continue;
+    const rk = rockAt(s, q);
+    if (rk < 0.02 || rk > 0.45) continue; // just where the sand meets the rock
+    const r = (0.6 + rr() * 2.4) * (d > 500 ? 2 : 1);
+    rocks.push(place(boulderGeo(rr, r, true), s, groundAt(s, q) - 0.3 * r, q, rr() * Math.PI * 2, (rr() - 0.5) * 0.4, (rr() - 0.5) * 0.4));
+  }
+  if (rocks.length) g.add(meshOf(merged(rocks), PM.rock));
+  const at = archSpot();
+  if (at) g.add(buildArch(prng(71), at));
+  return g;
+}
+// Somewhere open behind the homes for the arch to stand, clear of the rock walls, the track and the pads, on level sand
+function archSpot() {
+  const V = VILLAGE, cs = (V.s0 + V.s1) / 2, cq = (V.q0 + V.q1) / 2;
+  let best = null;
+  for (let d = 150; d <= 330; d += 15) for (let a = -0.7; a <= 0.7; a += 0.1) {
+    const s = cs + Math.sin(a) * d, q = cq - Math.cos(a) * d;
+    if (plotDist(s, q) < 35 || nearTrack(s, q, 28)) continue;
+    const h = groundAt(s, q);
+    let ok = Math.abs(h) < 8;
+    for (let k = 0; k < 8 && ok; k++) { const ss = s + Math.cos(k * 0.785) * 22, qq = q + Math.sin(k * 0.785) * 22; ok = rockAt(ss, qq) < 0.01 && Math.abs(groundAt(ss, qq) - h) < 3.5; }
+    if (!ok) continue;
+    const cost = Math.abs(d - 210) * 0.02 + Math.abs(a) * 2;
+    if (!best || cost < best.cost) best = { s, q, cost, yaw: Math.atan2(cs - s, cq - q) };
+  }
+  return best;
+}
+// A natural arch: a squarish rib of sandstone about 20 m across, a thick lintel over the opening, swelling into
+// heavy feet, worn along its bedding and heaped round with fallen rock. Coloured in the walls' own bands.
+function buildArch(rr, at) {
+  const W = 20, Hh = 12, pts = [];
+  for (let i = -3; i <= 23; i++) { const th = Math.PI * i / 20, sn0 = Math.sin(th); pts.push(new THREE.Vector3(-(W / 2) * Math.cos(th), Hh * Math.sign(sn0) * Math.pow(Math.abs(sn0), 0.7), 0)); }
+  const curve = new THREE.CatmullRomCurve3(pts), TS = 150, RS = 28;
+  const geo = new THREE.TubeGeometry(curve, TS, 1, RS, false), p = geo.attributes.position, c = new THREE.Vector3(), v = new THREE.Vector3(), w = new THREE.Vector3();
+  for (let i = 0; i <= TS; i++) {
+    const u = i / TS, foot = smooth(0.3, 0.05, u) + smooth(0.7, 0.95, u); // 0 at the crown, 1 at the feet
+    curve.getPointAt(u, c);
+    const rib = lerp(2.9, 7.5, foot), fin = lerp(2.3, 5.8, foot);
+    for (let j = 0; j <= RS; j++) {
+      const o = i * (RS + 1) + j;
+      v.fromBufferAttribute(p, o).sub(c); // a unit offset from the centre line: part in the arch's plane, part through it
+      const ip = Math.hypot(v.x, v.y), dp = v.z, rs = 1 / Math.pow(ip ** 4 + Math.abs(dp) ** 4, 0.25); // squared off, not round
+      w.set(v.x * rs * rib, v.y * rs * rib, dp * rs * fin).add(c);
+      const out = v.clone().normalize();
+      const d = 0.55 * sn(w.x * 0.17 + 3.1, w.y * 0.17 + w.z * 0.13) + 0.12 * sn(w.x * 0.7 - 1.0, w.y * 0.6 - w.z * 0.5)
+        + 0.42 * Math.max(Math.sin(w.y * 1.25 + 0.6 * sn(w.x * 0.1, w.z * 0.1)), -0.3); // broad worn hollows, and the bedding standing out in ledges
+      w.addScaledVector(out, d * (0.6 + 0.4 * foot));
+      p.setXYZ(o, w.x, w.y, w.z);
+    }
+  }
+  geo.deleteAttribute('uv');
+  geo.computeVertexNormals();
+  geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(p.count * 3), 3)); // painted below, with the boulders
+  const parts = [geo];
+  for (const sx of [-1, 1]) for (let k = 0; k < 4; k++) { // the fallen rock heaped round each foot
+    const r = 2.2 + rr() * 3, b = boulderGeo(rr, r, true);
+    b.translate(sx * (W / 2 + (rr() - 0.2) * 6), -0.3 * r, (rr() - 0.5) * 9);
+    parts.push(b);
+  }
+  const all = mergeGeometries(parts.map((g) => { const x = g.index ? g.toNonIndexed() : g; for (const n of Object.keys(x.attributes)) if (n !== 'position' && n !== 'normal' && n !== 'color') x.deleteAttribute(n); return x; }), false);
+  const P = all.attributes.position, col = new Float32Array(P.count * 3), lo = new THREE.Color('#5a2a1a'), hi = new THREE.Color('#9c5b3e'), cc = new THREE.Color();
+  for (let i = 0; i < P.count; i++) {
+    const x = P.getX(i), y = P.getY(i), z = P.getZ(i);
+    const band = 0.5 + 0.5 * sn(y * 0.5 + 0.5 * sn(x * 0.08, z * 0.08), 3.3);
+    const varn = smooth(0.35, 0.75, sn((x + z) * 0.5, y * 0.04 + 2.0)); // dark varnish running down
+    cc.copy(lo).lerp(hi, clamp(y / 16, 0, 1) * 0.6 + band * 0.4).multiplyScalar((0.85 + 0.25 * (0.5 + 0.5 * sn(x * 0.6, y * 0.6 + z))) * (1 - 0.3 * varn));
+    col[i * 3] = cc.r; col[i * 3 + 1] = cc.g; col[i * 3 + 2] = cc.b;
+  }
+  all.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  const m = meshOf(all, PM.rock);
+  m.position.set(at.s, Math.min(groundAt(at.s, at.q), ...[-1, 1].map((sx) => groundAt(at.s + Math.cos(at.yaw) * sx * W / 2, at.q - Math.sin(at.yaw) * sx * W / 2))) - 1.2, at.q);
+  m.rotation.y = at.yaw;
+  m.castShadow = true; m.receiveShadow = true;
+  return m;
+}
+
 // ---------------------------------------------------------------- engine state
 let renderer, scene, camera, controls, composer, pmrem, envScene, envRT = null, key, hemi, sky, stars;
 let bots = [], lanterns = [], fireGlow = null;
@@ -2599,7 +2777,7 @@ function setSand([a, b]) { // the ground's two tones: they come with the place
   timeChanged = true;
 }
 
-const sunDir = new THREE.Vector3(), moonDir = new THREE.Vector3(), tmpC = new THREE.Color();
+const sunDir = new THREE.Vector3(), moonDir = new THREE.Vector3(), tmpC = new THREE.Color(), tmpFog = new THREE.Color();
 const POLE = new THREE.Vector3(0, Math.sin(LAT), -Math.cos(LAT));
 const BAND_N0 = new THREE.Vector3(0.35, 0.55, -0.76).normalize();
 const BELT = new THREE.Color('#c97f8f');
@@ -2626,6 +2804,8 @@ function applyTime() {
   U.uZenith.value.copy(SKY_KEYS[i].zen).lerp(SKY_KEYS[i + 1].zen, t);
   U.uHorizon.value.copy(SKY_KEYS[i].hor).lerp(SKY_KEYS[i + 1].hor, t);
   U.uSunGlow.value.copy(SKY_KEYS[i].glow).lerp(SKY_KEYS[i + 1].glow, t).multiplyScalar(smooth(-10, -1, elD));
+  if (PL.fogTint) U.uHorizon.value.lerp(tmpFog.set(PL.fogTint), 0.3 * smooth(-4, 8, elD)); // dust in the air: a pale blue-grey haze by day
+  if (PL.haze) U.uZenith.value.lerp(U.uHorizon.value, PL.haze * smooth(-4, 6, elD)); // and a bleached sky over it
   U.uMoonVis.value = smooth(-1, 2, mElD);
   U.uNight.value = smooth(-5, -14, elD);
   U.uBelt.value.copy(BELT).multiplyScalar(0.3 * smooth(6, 1, elD) * (1 - smooth(-2, -8, elD)));
@@ -3094,7 +3274,11 @@ const CAMP_ROT = -WIND;
 const UP = new THREE.Vector3(0, 1, 0);
 const campToWorld = (x, y, z) => new THREE.Vector3(x, y, z).applyAxisAngle(UP, CAMP_ROT);
 const CLOSE = { pos: campToWorld(0, 1.12, 4.6), tgt: campToWorld(0, 0.48, 0) };
-function tweenCamera(to) { camTween = { p0: camera.position.clone(), t0: controls.target.clone(), p1: to.pos.clone(), t1: to.tgt.clone(), s: T, dur: 1.6 }; }
+const BASE_FOV = 35, BASE_POLAR = 1.53; // the usual lens, and how far the camera may tip (the Moonrise shot looks up, with a long lens)
+function tweenCamera(to) {
+  camTween = { p0: camera.position.clone(), t0: controls.target.clone(), p1: to.pos.clone(), t1: to.tgt.clone(), s: T, dur: 1.6, f0: camera.fov, f1: to.fov ?? BASE_FOV, polar: to.polar ?? BASE_POLAR };
+  controls.maxPolarAngle = Math.max(controls.maxPolarAngle, camTween.polar); // tighten only once there, so the camera doesn't jump
+}
 // ---------------------------------------------------------------- homes in the world
 // One home per project, from the live colony the scanner writes (content/colony.json). A home's size
 // comes from how much agent work it has seen: a tent, a majlis at 5 sessions, a fort at 20, a palace at
@@ -3312,7 +3496,7 @@ function visibleFrac() {
   return clamp(1 - ph / innerHeight, 0.45, 1);
 }
 function viewFrom(tgtL, yaw, el, halfW, halfH, margin) { // camp-local target; yaw 0 puts the camera straight in front (+z)
-  const t = Math.tan((camera.fov * D2R) / 2), vis = visibleFrac();
+  const t = Math.tan((BASE_FOV * D2R) / 2), vis = visibleFrac();
   const dist = Math.max(halfH / (t * vis), halfW / (t * camera.aspect)) * margin;
   const dir = new THREE.Vector3(Math.sin(yaw) * Math.cos(el), Math.sin(el), Math.cos(yaw) * Math.cos(el));
   const up = new THREE.Vector3(0, 1, 0).addScaledVector(dir, -Math.sin(el)).normalize(); // the camera's own up
@@ -3323,7 +3507,7 @@ function viewFrom(tgtL, yaw, el, halfW, halfH, margin) { // camp-local target; y
 function viewFor(name) {
   if (!homes.length) return CLOSE;
   if (name === 'all') {
-    const V = VILLAGE, el = 0.36;
+    const V = VILLAGE, el = PL.canyon ? 0.2 : 0.36; // lower in the canyon, so its walls stand up behind the homes
     return viewFrom(new THREE.Vector3((V.s0 + V.s1) / 2, 1.2, (V.q0 + V.q1) / 2), 0, el, ((V.s1 - V.s0) / 2) * 1.04, ((V.q1 - V.q0) / 2) * Math.sin(el) + 2.6, 1.0);
   }
   const h = homes.find((x) => x.key === name);
@@ -3347,9 +3531,50 @@ function raceView() { // each press: the whole track from above the far rail, th
   const sH = tr.s + hs * tr.R; // they run +q up the +s straight and -q down the other, so they come at the line heading hs
   return { pos: campToWorld(sH - hs * (tr.Wh + 1.4), 1.5, tr.q + hs * 16), tgt: campToWorld(sH + hs * 0.6, 0.9, tr.q - hs * 20) }; // inside the inner rail, the stand across the track
 }
+// Moonrise: the long-lens shot. Photographers get a huge moon behind a peak by standing far off with a narrow lens;
+// this finds a spot on the open ground and an evening time when the moon sits just over a wall's top (in places
+// without walls, just over the dunes), then stands the camera there and narrows the lens to a few degrees.
+function moonriseView() {
+  const V = VILLAGE, cs = (V.s0 + V.s1) / 2, cq = (V.q0 + V.q1) / 2, rr = prng(97), dir = new THREE.Vector3();
+  const moonAt = (h) => { const { el, az } = sunAt(h); return { elD: el / D2R, mEl: -el + 9 * D2R, mAz: az + Math.PI + 0.15 }; }; // as applyTime has it
+  const timeFor = (elD) => { let a = 14, b = 23.5; for (let i = 0; i < 30; i++) { const m = (a + b) / 2; if (sunAt(m).el / D2R > elD) a = m; else b = m; } return (a + b) / 2; }; // the evening, sun going down
+  const horizon = (x, z, eye, az) => { // the highest angle the ground reaches along a bearing, and how far off
+    const dx = Math.sin(az), dz = -Math.cos(az); let best = -1, bd = 0;
+    for (let r = 40; r < 1750; r *= 1.045) { const a = Math.atan2(duneHeight(x + dx * r, z + dz * r) - eye, r); if (a > best) { best = a; bd = r; } }
+    return [best, bd];
+  };
+  let pick = null;
+  for (let t = 0; t < 140; t++) {
+    const a = rr() * Math.PI * 2, d = 20 + rr() * 520, s = cs + Math.cos(a) * d, q = cq + Math.sin(a) * d;
+    if (plotDist(s, q) < 4 || nearTrack(s, q, 1) || rockAt(s, q) > 0.01) continue;
+    const g = groundAt(s, q); if (Math.abs(g) > 6) continue;
+    const w = campToWorld(s, 0, q), eye = g + 2.2;
+    let h = 18, M = moonAt(h), hz = null;
+    for (let it = 0; it < 2 && h !== null; it++) { // the moon's bearing moves with the hour, so settle it twice
+      hz = horizon(w.x, w.z, eye, M.mAz);
+      const elD = 9 - (hz[0] / D2R + 0.35); // the sun's height that puts the moon a third of itself behind that top
+      if (elD > 8.5 || elD < -40) h = null; else { h = timeFor(elD); M = moonAt(h); } // from sunset to well into the night
+    }
+    if (h === null) continue;
+    const L = horizon(w.x, w.z, eye, M.mAz - 1.2 * D2R)[0], R = horizon(w.x, w.z, eye, M.mAz + 1.2 * D2R)[0];
+    const peak = (hz[0] - Math.max(L, R)) / D2R; // a top that falls away either side frames the moon best
+    const cost = Math.abs(M.elD + 9) * 0.1 + (1 - smooth(250, 900, hz[1])) * 2 - Math.min(peak, 2) * 0.8; // dusk turning to night, a far wall, a peak
+    if (!pick || cost < pick.cost) pick = { cost, h, M, w, eye };
+  }
+  if (!pick) return null;
+  dirFrom(pick.M.mEl - 1.2 * D2R, pick.M.mAz, dir); // the moon a little above the middle, the rock under it
+  const pos = new THREE.Vector3(pick.w.x, pick.eye, pick.w.z);
+  return { pos, tgt: pos.clone().addScaledVector(dir, 600), fov: 7, polar: Math.PI * 0.8, time: pick.h };
+}
 function goView(name) {
   let v = null;
   if (name === 'all') v = viewFor('all');
+  else if (name === 'moonrise') {
+    v = moonriseView();
+    if (!v) { toast('No clear view of the moon from here'); return; }
+    cycling = false; updateCycleBtn();
+    timeTween = { from: timeH, to: v.time, s: T, dur: 1.6 };
+  }
   else if (name === 'race') { v = raceView(); if (!v) { toast('There is no race track at this place'); return; } }
   else if (name === 'busiest') v = busyOrder[0] ? viewForHome(busyOrder[0]) : null;
   else { // 'working' or 'waiting': each press moves on to the next bot in that state
@@ -4604,8 +4829,8 @@ function findCrests() {
     }
     return out;
   };
-  const near = scan(2.5, 370, (s, q) => hf(wx(s, q), wz(s, q)), 1.0, 0.12, (s, q) => plotDist(s, q) > 18 && !nearTrack(s, q, 6) && !inSea(s, q) && !(PL.pool && poolDist(s, q, PL.pool) < 2));
-  const far = scan(14, 1008, (s, q) => { const x = wx(s, q), z = wz(s, q); return Math.max(Math.abs(x), Math.abs(z)) < HF_HALF - 30 ? NaN : duneHeight(x, z); }, 6, 1, (s, q) => !inSea(s, q));
+  const near = scan(2.5, 370, (s, q) => hf(wx(s, q), wz(s, q)), 1.0, 0.12, (s, q) => plotDist(s, q) > 18 && !nearTrack(s, q, 6) && !inSea(s, q) && !(PL.pool && poolDist(s, q, PL.pool) < 2) && rockAt(s, q) < 0.25);
+  const far = scan(14, 1008, (s, q) => { const x = wx(s, q), z = wz(s, q); return Math.max(Math.abs(x), Math.abs(z)) < HF_HALF - 30 ? NaN : duneHeight(x, z); }, 6, 1, (s, q) => !inSea(s, q) && rockAt(s, q) < 0.25);
   return { near: pick(near, 7, 320), far: pick(far, 26, 150) };
 }
 function buildDrift(g) {
@@ -4908,7 +5133,7 @@ function buildLife(k) {
     g.add(lz.mesh); L.lizards.push(lz);
   }
   // shrubs and grass over the sand, thinner in the Empty Quarter, thickest in the wadi's bed
-  const dens = { empty: 0.45, liwa: 1, khor: 0.8, wadi: 1.3 }[k] ?? 1, RR = 330;
+  const dens = { empty: 0.45, liwa: 1, khor: 0.8, wadi: 1.3, rum: 0.55 }[k] ?? 1, RR = 330;
   const scatter = (geo, m, n, sMin, sMax, keepLow) => {
     const im = new THREE.InstancedMesh(geo, m, n), M4 = new THREE.Matrix4(), Q4 = new THREE.Quaternion(), S4 = new THREE.Vector3(), P4 = new THREE.Vector3();
     let i = 0; const spots = [];
@@ -4918,6 +5143,7 @@ function buildLife(k) {
       if (nearTrack(s, q, 0.6)) continue;
       if (PL.sea && q < seaCoast(s) + 3) continue;
       if (PL.pool && poolDist(s, q, PL.pool) < 1.2) continue;
+      if (rockAt(s, q) > 0.3) continue; // no grass growing out of a cliff
       const y = groundAt(s, q);
       if (rr() < smooth(keepLow, keepLow * 4, y)) continue;
       const sc = lerp(sMin, sMax, rr());
@@ -4951,7 +5177,7 @@ function buildLife(k) {
   // trees on the flats: lone ghafs, and here and there a samr (umbrella acacia); none in the wadi's camp (it has its own)
   if (PL.ground !== 'wadi') {
     initPlaceMaterials();
-    const bark = [], barkG = [], leaf = [], nTree = { empty: 5, liwa: 10, khor: 4 }[k] ?? 6;
+    const bark = [], barkG = [], leaf = [], nTree = { empty: 5, liwa: 10, khor: 4, rum: 3 }[k] ?? 6;
     for (let t = 0; t < nTree; t++) {
       const c = lifeSpot(rr, 9, rad * 0.55, rad + 150, cs, cq); if (!c) continue;
       const y = groundAt(c[0], c[1]);
@@ -5074,7 +5300,7 @@ function applyPlace(k) {
   for (const kk in placeCache) if (placeCache[kk].group) placeCache[kk].group.visible = kk === k;
   setSand(P.sand);
   U.uRipple.value = P.ripple ?? 1;
-  U.uRock.value = P.rock ? 1 : 0;
+  U.uRock.value = P.canyon ? 2 : P.rock ? 1 : 0;
   if (P.rock) { U.uRockA.value.set(P.rock[0]); U.uRockB.value.set(P.rock[1]); }
   U.uWet.value.set(...(P.wet || [-1000, 0]));
   scene.fog.density = P.fog;
@@ -5164,13 +5390,13 @@ async function main() {
 
   scene = new THREE.Scene();
   scene.fog = new THREE.FogExp2(0xcccccc, 0.0016);
-  camera = new THREE.PerspectiveCamera(35, innerWidth / innerHeight, 0.15, 9000);
+  camera = new THREE.PerspectiveCamera(BASE_FOV, innerWidth / innerHeight, 0.15, 9000);
   if (innerWidth / innerHeight < 1.2) CLOSE.pos.sub(CLOSE.tgt).multiplyScalar(1.3 / Math.max(0.5, innerWidth / innerHeight)).add(CLOSE.tgt);
   camera.position.copy(CLOSE.pos);
   controls = new OrbitControls(camera, canvas);
   controls.target.copy(CLOSE.tgt);
   controls.enableDamping = true; controls.dampingFactor = 0.08;
-  controls.minDistance = 1.6; controls.maxDistance = 700; controls.maxPolarAngle = 1.53;
+  controls.minDistance = 1.6; controls.maxDistance = 700; controls.maxPolarAngle = BASE_POLAR;
   controls.update();
 
   // the ground's mesh; its shape comes with the place, below
@@ -5314,7 +5540,7 @@ async function main() {
   composer.render();
   const L = $('loading');
   if (L) { L.style.opacity = '0'; setTimeout(() => L.remove(), 800); }
-  window.__mock = { loadMs: Math.round(performance.now()), composer, gtao, life: () => LIFE, cg: () => campGroup, bots, homes, goView, viewFor, setPlace, scene, groundAt, place: () => placeKey, U, renderer, camera, controls, key, colony: () => colony, VILLAGE: () => VILLAGE, track: () => TRACK, hold: (v) => { capHold = v; }, step: (ms = 1000 / 30) => frame(lastFrame + ms, true), setTime: (h) => { timeH = h; timeChanged = true; }, poke: (i) => poke(bots[i]), salam: () => ensureAudio().then(salamAll) };
+  window.__mock = { loadMs: Math.round(performance.now()), composer, gtao, life: () => LIFE, cg: () => campGroup, bots, homes, goView, viewFor, setPlace, scene, groundAt, place: () => placeKey, U, renderer, camera, controls, key, colony: () => colony, VILLAGE: () => VILLAGE, track: () => TRACK, rockAt, dem: () => DEM[placeKey], hold: (v, k) => { capHold = v; if (k) setRenderScale(k); }, step: (ms = 1000 / 30) => frame(lastFrame + ms, true), setTime: (h) => { timeH = h; timeChanged = true; }, poke: (i) => poke(bots[i]), salam: () => ensureAudio().then(salamAll) };
   updateSummary();
   setInterval(pollColony, /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? 4000 : 60000); // live scanner locally; the published snapshot changes far less often
   lastFrame = performance.now();
@@ -5416,7 +5642,8 @@ function frame(now, viaTimer) {
     const u = easeInOut(clamp((T - camTween.s) / camTween.dur, 0, 1));
     camera.position.lerpVectors(camTween.p0, camTween.p1, u);
     controls.target.lerpVectors(camTween.t0, camTween.t1, u);
-    if (u >= 1) camTween = null;
+    if (camTween.f0 !== camTween.f1) { camera.fov = lerp(camTween.f0, camTween.f1, u); camera.updateProjectionMatrix(); }
+    if (u >= 1) { controls.maxPolarAngle = camTween.polar; camTween = null; }
   }
   controls.update();
   const floor = duneHeight(camera.position.x, camera.position.z) + 0.4;

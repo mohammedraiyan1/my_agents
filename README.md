@@ -38,12 +38,17 @@ These cards are redrawn from [`data/colony.json`](data/colony.json) every time t
   - 💤 asleep after three quiet days
 
   Click a sheikh and he greets you with *salam*.
-- **The desert is real.** Four places, each on real elevation data: the Empty Quarter, Liwa, Khor Al Adaid and a wadi in the Hajar mountains. The world has a day and night cycle, wind-shaped dunes, camels and horses with proper gaits, and sheikhs who step around each other.
+- **The desert is real.** Five places, each on real elevation data: the Empty Quarter, Liwa, Khor Al Adaid, a wadi in the Hajar mountains, and Wadi Rum in Jordan. The world has a day and night cycle, wind-shaped dunes, camels and horses with proper gaits, and sheikhs who step around each other.
 - **Drawn from real desert camps.** The plants are native Arabian species: arta and rimth bushes, each on its own wind-built sand mound, thmam grass, and lone ghaf and samr trees. The camps have trodden paths to the well, woodsmoke from every hearth, firewood piles, water tanks, and hooded falcons on their perches.
 - **The wind moves the sand.** When it gusts, sand streams off the dune crests in thin veils that glow when you look toward the sun. Each crest has its own gusts.
 - **A camel racing track.** Next to every sand camp is a groomed oval with white rails, a grandstand, a timing tower and a finish line. By day, racing camels gallop round it in their owners' silks with robot jockeys on their backs, kicking up dust. The owners follow in white 4x4s on the road inside the rails. Press **🐪 Race track** to watch: press once for the whole track, and again to stand at the finish line.
 
 <img src="assets/readme/race.webp" width="49%" alt="Racing camels in coloured silks, robot jockeys on their backs, charge toward the finish line and the grandstand in a cloud of dust, while their owners' white 4x4s keep pace on the road inside the rails"> <img src="assets/readme/sand.webp" width="49%" alt="Thin veils of sand streaming off the crests of tall dunes in the wind, glowing in the low sun">
+
+- **Wadi Rum.** The valley where the big desert films are shot. Sheer sandstone cliffs rise hundreds of metres out of red sand, red at the foot and pale at the top, streaked dark where rain runs down. There's a natural rock arch behind the camp, and the daylight is bleached and hazy.
+- **Moonrise.** Press **🌕 Moonrise** in any place. The camera walks out onto open ground, the clock runs on to evening, and a long lens frames the rising moon just over a cliff top (or, in the dunes, over a crest), the way photographers shoot it.
+
+<img src="assets/readme/rum.jpg" width="49%" alt="Sheikhs in thobes on a patterned carpet outside a white three-peaked majlis tent in Wadi Rum, a red sandstone arch on the sand behind them and a sheer cliff, red below and pale above, filling the sky"> <img src="assets/readme/moonrise.jpg" width="49%" alt="Through a long lens, a huge full moon sits just above the dark cliff line of Wadi Rum in a deep blue evening sky">
 ## How it stays live
 
 ```
