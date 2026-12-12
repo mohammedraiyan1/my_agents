@@ -2696,7 +2696,7 @@ function buildRum() {
     rocks.push(place(boulderGeo(rr, r, true), s, groundAt(s, q) - 0.3 * r, q, rr() * Math.PI * 2, (rr() - 0.5) * 0.4, (rr() - 0.5) * 0.4));
   }
   if (rocks.length) g.add(meshOf(merged(rocks), PM.rock));
-  const at = archSpot();
+  const at = archSpot(); rumArch = at; // Moonrise keeps clear of it
   if (at) g.add(buildArch(prng(71), at));
   return g;
 }
@@ -3534,7 +3534,9 @@ function raceView() { // each press: the whole track from above the far rail, th
 // Moonrise: the long-lens shot. Photographers get a huge moon behind a peak by standing far off with a narrow lens;
 // this finds a spot on the open ground and an evening time when the moon sits just over a wall's top (in places
 // without walls, just over the dunes), then stands the camera there and narrows the lens to a few degrees.
+let rumArch = null; // where buildRum stood the arch (camp-local s, q), so the Moonrise camera can keep clear of it
 function moonriseView() {
+  const arch = PL.build === buildRum ? rumArch : null, archW = arch && campToWorld(arch.s, 0, arch.q), archG = arch ? groundAt(arch.s, arch.q) : 0;
   const V = VILLAGE, cs = (V.s0 + V.s1) / 2, cq = (V.q0 + V.q1) / 2, rr = prng(97), dir = new THREE.Vector3();
   const moonAt = (h) => { const { el, az } = sunAt(h); return { elD: el / D2R, mEl: -el + 9 * D2R, mAz: az + Math.PI + 0.15 }; }; // as applyTime has it
   const timeFor = (elD) => { let a = 14, b = 23.5; for (let i = 0; i < 30; i++) { const m = (a + b) / 2; if (sunAt(m).el / D2R > elD) a = m; else b = m; } return (a + b) / 2; }; // the evening, sun going down
@@ -3557,6 +3559,12 @@ function moonriseView() {
       if (elD > 8.5 || elD < -40) h = null; else { h = timeFor(elD); M = moonAt(h); } // from sunset to well into the night
     }
     if (h === null) continue;
+    if (arch) { // not standing in the rockfall, and the arch not between the camera and the moon
+      const dx = archW.x - w.x, dz = archW.z - w.z, D = Math.hypot(dx, dz);
+      if (D < 45) continue;
+      const off = Math.abs(((Math.atan2(dx, -dz) - M.mAz) % (2 * Math.PI) + 3 * Math.PI) % (2 * Math.PI) - Math.PI);
+      if (off < Math.atan2(17, D) + D2R && Math.atan2(archG + 14 - eye, D) > M.mEl - 0.8 * D2R) continue;
+    }
     const L = horizon(w.x, w.z, eye, M.mAz - 1.2 * D2R)[0], R = horizon(w.x, w.z, eye, M.mAz + 1.2 * D2R)[0];
     const peak = (hz[0] - Math.max(L, R)) / D2R; // a top that falls away either side frames the moon best
     const cost = Math.abs(M.elD + 9) * 0.1 + (1 - smooth(250, 900, hz[1])) * 2 - Math.min(peak, 2) * 0.8; // dusk turning to night, a far wall, a peak
@@ -3567,6 +3575,8 @@ function moonriseView() {
   const pos = new THREE.Vector3(pick.w.x, pick.eye, pick.w.z);
   return { pos, tgt: pos.clone().addScaledVector(dir, 600), fov: 7, polar: Math.PI * 0.8, time: pick.h };
 }
+// Run the clock to an hour the short way round, so 02:00 to 19:30 goes back through the night, not forward through a whole day
+function tweenTime(to, dur) { timeTween = { from: timeH, to: timeH + ((((to - timeH) % 24) + 36) % 24) - 12, s: T, dur }; }
 function goView(name) {
   let v = null;
   if (name === 'all') v = viewFor('all');
@@ -3574,7 +3584,7 @@ function goView(name) {
     v = moonriseView();
     if (!v) { toast('No clear view of the moon from here'); return; }
     cycling = false; updateCycleBtn();
-    timeTween = { from: timeH, to: v.time, s: T, dur: 1.6 };
+    tweenTime(v.time, 1.6);
   }
   else if (name === 'race') { v = raceView(); if (!v) { toast('There is no race track at this place'); return; } }
   else if (name === 'busiest') v = busyOrder[0] ? viewForHome(busyOrder[0]) : null;
@@ -5624,7 +5634,7 @@ function frame(now, viaTimer) {
   runTimers();
   if (timeTween) {
     const u = clamp((T - timeTween.s) / timeTween.dur, 0, 1);
-    timeH = lerp(timeTween.from, timeTween.to, easeInOut(u)); timeChanged = true;
+    timeH = (lerp(timeTween.from, timeTween.to, easeInOut(u)) + 24) % 24; timeChanged = true;
     if (u >= 1) timeTween = null;
   }
   if (cycling) { timeH = (timeH + dt * 0.32) % 24; timeChanged = true; }
@@ -5720,7 +5730,7 @@ function wireUI() {
   slider.addEventListener('input', () => { cycling = false; timeTween = null; updateCycleBtn(); timeH = parseFloat(slider.value); timeChanged = true; });
   document.querySelectorAll('button[data-t]').forEach((btn) => btn.addEventListener('click', () => {
     cycling = false; updateCycleBtn();
-    timeTween = { from: timeH, to: parseFloat(btn.dataset.t), s: T, dur: 1.4 };
+    tweenTime(parseFloat(btn.dataset.t), 1.4);
     window.brainstorm?.send({ type: 'time-preset', value: btn.textContent.trim() });
   }));
   $('cycle').addEventListener('click', () => { cycling = !cycling; timeTween = null; updateCycleBtn(); });
