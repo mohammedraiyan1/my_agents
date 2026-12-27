@@ -31,7 +31,7 @@ What the colony gets next. Each line is one small, finished improvement. Tick it
 
 ## Using it
 
-- [ ] Search for a home by name
+- [x] Search for a home by name (2026-12-27)
 - [ ] Keyboard control of the camera and the views
 - [ ] Respect "reduce motion"
 - [ ] Labels for screen readers on every control

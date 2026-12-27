@@ -7424,6 +7424,28 @@ function wireUI() {
     goView(btn.dataset.view);
     window.brainstorm?.send({ type: 'view', value: btn.dataset.view });
   }));
+  // Find a home by name: the list offers every home that stands; Enter takes the nearest match.
+  const find = $('findHome');
+  const homeNamed = (q) => {
+    q = q.trim().toLowerCase(); if (!q) return null;
+    const by = (f) => homes.filter((h) => f(h.d.name.toLowerCase())).sort((a, b) => a.d.name.length - b.d.name.length)[0];
+    return by((n) => n === q) || by((n) => n.startsWith(q)) || by((n) => n.includes(q)) || null;
+  };
+  const flyTo = (h) => { goHome(h); toast(h.d.name); find.value = ''; find.blur(); openTab(null); };
+  find.addEventListener('focus', () => { // the homes change as repos come and go, so the list is made fresh each time
+    $('homeNames').replaceChildren(...homes.map((h) => h.d.name).sort((a, b) => a.localeCompare(b)).map((n) => Object.assign(document.createElement('option'), { value: n })));
+  });
+  find.addEventListener('input', (e) => { // picked from the list (not typed letter by letter): go straight there
+    if (e.inputType && e.inputType !== 'insertReplacementText') return;
+    const h = homes.find((x) => x.d.name === find.value); if (h) flyTo(h);
+  });
+  find.addEventListener('keydown', (e) => {
+    e.stopPropagation(); // typing a name is not a shortcut for anything else
+    if (e.key === 'Escape') { find.value = ''; find.blur(); return; }
+    if (e.key !== 'Enter' || !find.value.trim() || film) return;
+    const h = homeNamed(find.value);
+    if (h) flyTo(h); else toast(`No home called “${find.value.trim()}”`);
+  });
   $('filmBtn').addEventListener('click', () => { ensureAudio(); startFilm(); });
   $('recBtn').addEventListener('click', recordFilm);
   $('film').addEventListener('click', () => { if (!recBusy) endFilm(false); });
