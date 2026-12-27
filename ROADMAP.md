@@ -7,7 +7,7 @@ What the colony gets next. Each line is one small, finished improvement. Tick it
 - [ ] Measure frame time in each place and write the numbers here
 - [ ] Draw less when the camera is far away (small props, grass, tent details)
 - [ ] Lower the picture quality by itself when the frame rate stays low, and raise it again when it recovers
-- [ ] Stop asking for voice clips that aren't in the repo (four 404s in the console)
+- [x] Stop asking for voice clips that aren't in the repo (four 404s in the console) (2026-12-27)
 - [ ] Pause the world when the tab is hidden
 - [ ] A clear message when the browser has no WebGL
 

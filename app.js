@@ -3252,6 +3252,10 @@ function regenEnv() {
 }
 
 // ---------------------------------------------------------------- voice
+// Recorded greetings are optional and none ship with the colony, so none are asked for: the browser's own Arabic
+// voice speaks instead. To use your own, put la.wav, salam.wav, salam-full.wav and wsalam.wav in assets/audio/
+// and list the names here.
+const VOICE_CLIPS = [];
 let actx = null, audioLoading = null;
 const buffers = {};
 function ensureAudio() {
@@ -3260,7 +3264,7 @@ function ensureAudio() {
     if (!AC) return Promise.resolve();
     actx = new AC();
     startWindAudio();
-    audioLoading = Promise.all(['la', 'salam', 'salam-full', 'wsalam'].map(async (n) => {
+    audioLoading = Promise.all(VOICE_CLIPS.map(async (n) => {
       try {
         const r = await fetch(`assets/audio/${n}.wav`);
         if (r.ok) buffers[n] = await actx.decodeAudioData(await r.arrayBuffer());
