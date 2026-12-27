@@ -62,6 +62,7 @@ try {
 for (const h of C.homes) {
   for (const b of h.bots) {
     const quiet = now - (b.lastActivityAt || 0)
+    if (b.status === 'waiting') continue // it stays up until it's answered, as in scan.mjs
     if (quiet > STALE_MS) b.status = 'sleeping'
     else if (quiet > QUIET_MS && (b.status === 'working' || b.status === 'celebrating')) b.status = 'idle'
   }
