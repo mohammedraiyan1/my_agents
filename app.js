@@ -7246,9 +7246,14 @@ function setRenderScale(k) {
 }
 
 let lastFrame = 0, broken = false, fpsN = 0, fpsT = 0, capHold = false; // capHold: frames stepped by hand, for recording clips
+// Nobody sees a hidden tab, so the world stands still there: nothing is drawn and no time passes, which leaves the
+// laptop's fan and battery alone. A film keeps playing, so its picture stays with its music.
+let asleep = false, hushed = false;
 function loop(now, viaTimer) {
   raf(loop);
   if (broken || capHold) return;
+  if (document.hidden && !film) { asleep = true; return; }
+  if (asleep) { asleep = false; lastFrame = now; frame.prev = now; } // back again: carry on from this moment, and don't count the gap as a slow frame
   try { frame(now, viaTimer); } catch (e) { broken = true; console.error(e); showError(e); }
 }
 function frame(now, viaTimer) {
@@ -7458,5 +7463,11 @@ function wireUI() {
   $('hideBtn').addEventListener('click', () => $('panel').classList.add('hidden'));
   $('showBtn').addEventListener('click', () => $('panel').classList.remove('hidden'));
 }
+
+document.addEventListener('visibilitychange', () => { // the wind falls silent with the picture
+  if (!actx) return;
+  if (document.hidden) { if (!film && !recBusy && actx.state === 'running') { hushed = true; actx.suspend(); } }
+  else if (hushed) { hushed = false; actx.resume(); }
+});
 
 main().catch((e) => { console.error(e); showError(e); });

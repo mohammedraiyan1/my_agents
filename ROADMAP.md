@@ -8,8 +8,9 @@ What the colony gets next. Each line is one small, finished improvement. Tick it
 - [ ] Draw less when the camera is far away (small props, grass, tent details)
 - [ ] Lower the picture quality by itself when the frame rate stays low, and raise it again when it recovers
 - [x] Stop asking for voice clips that aren't in the repo (four 404s in the console) (2026-12-27)
-- [ ] Pause the world when the tab is hidden
+- [x] Pause the world when the tab is hidden (2026-12-27)
 - [ ] A clear message when the browser has no WebGL
+- [ ] Keep the world at real speed below 20 frames a second (it runs in slow motion there now)
 
 ## The desert
 
