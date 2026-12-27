@@ -35,6 +35,10 @@ jobs:
           mkdir _site
           cp -r index.html app.js data assets _site/
           touch _site/.nojekyll
+          # Browsers keep files for 10 minutes: name the code by its contents, so a new page never runs old code
+          v=$(sha256sum app.js | cut -c1-10)
+          sed -i "s|src=\"app.js\"|src=\"app.js?v=$v\"|" _site/index.html
+          grep -q "app.js?v=$v" _site/index.html
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
