@@ -981,10 +981,10 @@ function buildHeightTexture() {
 }
 // Polar rings: dense where the camera is, coarse at the horizon. Cliffs need more than dunes: past the camp their
 // rings are closer and finer, and finest of all across the stretch of skyline the long lens looks at.
-function buildTerrainGeometry() {
+function buildTerrainGeometry(detail = false) {
   const SEG = 360, R0 = 0.9, RMAX = 1800, TAU = Math.PI * 2, rings = [], even = [[], []];
   for (let i = 0; i < SEG; i++) { even[0].push((i / SEG) * TAU); even[1].push(((i + 0.5) / SEG) * TAU); }
-  const fine = PL.fine ? [[], []] : null, RF = 110;
+  const fine = detail ? [[], []] : null, RF = 110;
   if (fine) for (const k of [0, 1]) {
     const c = ((PL.fine[0] + 360) % 360) * D2R, w = PL.fine[1] * D2R, N = 480, M = 480;
     for (let i = 0; i < N; i++) fine[k].push(c - w + ((i + k * 0.5) / N) * 2 * w);
@@ -5505,10 +5505,10 @@ function applyPlace(k) {
   const P = PLACES[k], c = placeCache[k] || (placeCache[k] = {});
   PL = P; placeKey = k;
   useLayout(k);
-  if (!c.geo) { const hf = buildHeightTexture(); c.tex = hf.tex; c.maxH = hf.maxH; c.geo = buildTerrainGeometry(); }
+  if (!c.geo) { const hf = buildHeightTexture(); c.tex = hf.tex; c.maxH = hf.maxH; c.geo = buildTerrainGeometry(); c.fine = P.fine ? buildTerrainGeometry(true) : c.geo; }
   U.uHeightTex.value = c.tex;
   U.uHeightRect.value.set(-HF_HALF, -HF_HALF, HF_HALF * 2, c.maxH + 0.5);
-  terrain.geometry = c.geo;
+  terrain.geometry = c.geo; // frame() brings in the fine one for the film and the long lens
   if (c.group === undefined) { c.group = P.build ? P.build() : null; if (c.group) scene.add(c.group); }
   for (const kk in placeCache) if (placeCache[kk].group) placeCache[kk].group.visible = kk === k;
   setSand(P.sand);
@@ -6644,6 +6644,7 @@ function frame(now, viaTimer) {
   updateSmoke();
   updateLamps();
   if (frameNo % 3 === 0) cullDetail();
+  { const c = placeCache[placeKey], g = c && (film || camera.fov < 24 ? c.fine : c.geo); if (g && terrain.geometry !== g) terrain.geometry = g; } // the fine cliffs, where they show: from afar they are smaller than a pixel
   gtao.enabled = gtaoOK && camera.position.distanceTo(controls.target) < 70; // from afar the AO is invisible, and it re-draws the scene
   composer.render();
   if (film) { drawFilmOverlay(); if (film.t < 0.2) cullDetail(); }
