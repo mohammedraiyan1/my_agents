@@ -5930,7 +5930,8 @@ const FILM_SHOTS = {
     const h = hourFor(17, true), sun = sunSide(h), V = VILLAGE, cs = (V.s0 + V.s1) / 2, cq = (V.q0 + V.q1) / 2, R = Math.max(V.s1 - V.s0, V.q1 - V.q0) / 2; let best = null;
     for (let i = 0; i < 32; i++) { // it comes from where the view is longest
       const a = i * 0.19635, e = camV(Math.sin(a), 0, Math.cos(a)), s = cs - e.x * (R + 26), q = cq - e.z * (R + 26); let c = e.dot(sun) * 1.6;
-      if (rockAt(s, q) > 0.05 || nearTrack(s, q, 1) || wet(s, q) || plotDist(s, q) < 4) c += 6;
+      if (rockAt(s, q) > 0.05 || wet(s, q) || plotDist(s, q) < 4) c += 6;
+      for (let r = 0; r <= 30; r += 10) for (const w of [-0.55, 0, 0.55]) if (nearTrack(s + (e.x + e.z * w) * r, q + (e.z - e.x * w) * r, 6)) { c += 5; r = 99; break; } // no grandstand in front of the lens
       const g = groundAt(s, q) + 6; for (let r = 40; r < 620; r *= 1.25) c += Math.max(Math.atan2(groundAt(cs + e.x * r, cq + e.z * r) - g, r + R + 26) / D2R, 0) * 0.35;
       for (let r = 6; r < R + 20; r += 6) c += Math.max(groundAt(s + e.x * r, q + e.z * r) - g + 3, 0);
       if (!best || c < best.c) best = { c, e, s, q };
@@ -5960,7 +5961,7 @@ const FILM_SHOTS = {
         const half = 21 / m.d, pts = []; let c = Math.abs(off) * 3 + Math.abs(m.d - 95) * 0.015 + Math.abs(m.e / D2R - 5) * 0.12, ok = true, last = null;
         for (let k = -7; k <= 7 && ok; k++) {
           const p = sky(s, q, eye, as + off + (k / 7) * half * 1.35, {}); ok = p.d > 40 && p.d < 230 && plotDist(p.s, p.q) > 2 && !nearTrack(p.s, p.q, 2) && !wet(p.s, p.q) && rockAt(p.s, p.q) < 0.3;
-          if (last) { const dd = Math.abs(p.d - last.d); ok = ok && dd < 16; c += dd * 0.1 + Math.abs(p.e - last.e) * 25; }
+          p.y = groundAt(p.s, p.q); if (last) { const dd = Math.abs(p.d - last.d); ok = ok && dd < 16 && Math.abs(p.y - last.y) < 0.36 * Math.hypot(p.s - last.s, p.q - last.q); c += 4 * Math.max(Math.abs(p.y - last.y) / Math.hypot(p.s - last.s, p.q - last.q) - 0.15, 0); c += dd * 0.1 + Math.abs(p.e - last.e) * 25; }
           last = p; pts.push([p.s, p.q]);
         }
         if (ok && (!best || c < best.c)) best = { c, s, q, m, pts, a: as + off };
