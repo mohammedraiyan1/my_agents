@@ -25,6 +25,8 @@ The page reads `data/colony.json`, so you don't need any agents of your own to w
 
 ## Good things to work on
 
+The full list is in [ROADMAP.md](ROADMAP.md). Some good ones:
+
 - New places, built on real elevation data (`scripts/fetch-dem.mjs` downloads it)
 - A home beyond the palace, for the very busiest repos
 - Weather: heat shimmer, flash floods in the wadi
