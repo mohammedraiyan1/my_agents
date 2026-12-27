@@ -107,7 +107,7 @@ const PLACES = {
   rum: { // Wadi Rum: red sand between sheer sandstone mountains, the valley the desert films were shot in
     label: 'Wadi Rum', ground: 'canyon', canyon: true, sand: ['#b5663f', '#dba176'], rock: ['#7a3a25', '#d6b48c'], fog: 0.00062,
     cw: 17, cwx: 24, cwq: 3, cws: 24, amp: 0.45, lambda: 0.8, megaNear: 120, megaFar: 460, megaAmp: 0, lowSun: 0, lowFar: 0,
-    haze: 0.32, fogTint: '#aab6c4', build: buildRum,
+    haze: 0.32, fogTint: '#aab6c4', build: buildRum, fine: [-33, 14], // where the moon comes up over the cliffs, degrees: the long lens looks there
   },
 };
 let PL = PLACES.empty, placeKey = 'empty';
@@ -283,6 +283,7 @@ function canyonRock(rel, r, x, z) {
   if (k <= 0) return rel;
   let H = rel + 120 * smooth(25, 90, r);
   H += k * (34 * ridged(x + 517, z - 303) - 12 + 10 * ridged(x * 3.1 - 211, z * 3.1 + 97) - 3);
+  H += k * 2.6 * (ridged(x * 9.7 + 61, z * 9.7 - 23) - 0.45); // cracks and knobs a few metres across, for the skyline
   const st = 26, f = H / st, fi = Math.floor(f), ff = f - fi;
   return lerp(H, (fi + ff * ff * ff * ff) * st, 0.55 * k);
 }
@@ -978,32 +979,40 @@ function buildHeightTexture() {
   tex.needsUpdate = true;
   return { tex, maxH };
 }
-// Polar rings: dense where the camera is, coarse at the horizon.
+// Polar rings: dense where the camera is, coarse at the horizon. Cliffs need more than dunes: past the camp their
+// rings are closer and finer, and finest of all across the stretch of skyline the long lens looks at.
 function buildTerrainGeometry() {
-  const SEG = 360, R0 = 0.9, RMAX = 1800, F = 1 + (2 * Math.PI) / SEG;
-  const radii = [];
-  for (let r = R0; r < RMAX; r *= F) radii.push(r);
-  radii.push(RMAX);
-  const rings = radii.length, vcount = 1 + rings * SEG;
+  const SEG = 360, R0 = 0.9, RMAX = 1800, TAU = Math.PI * 2, rings = [], even = [[], []];
+  for (let i = 0; i < SEG; i++) { even[0].push((i / SEG) * TAU); even[1].push(((i + 0.5) / SEG) * TAU); }
+  const fine = PL.fine ? [[], []] : null, RF = 110;
+  if (fine) for (const k of [0, 1]) {
+    const c = ((PL.fine[0] + 360) % 360) * D2R, w = PL.fine[1] * D2R, N = 480, M = 480;
+    for (let i = 0; i < N; i++) fine[k].push(c - w + ((i + k * 0.5) / N) * 2 * w);
+    for (let i = 0; i < M; i++) fine[k].push(c + w + ((i + k * 0.5) / M) * (TAU - 2 * w));
+  }
+  for (let r = R0, n = 0; r < RMAX; n++) { const f = fine && r > RF; rings.push({ r, a: (f ? fine : even)[n % 2] }); r *= f ? 1.01 : 1 + TAU / SEG; }
+  rings.push({ r: RMAX, a: (fine || even)[rings.length % 2] });
+  let vcount = 1, tris = SEG;
+  rings.forEach((R, n) => { R.o = vcount; vcount += R.a.length; if (n) tris += R.a.length + rings[n - 1].a.length; });
   const pos = new Float32Array(vcount * 3), tone = new Float32Array(vcount);
   { const t = heightTone(0, 0); pos[1] = t.h; tone[0] = t.tone; }
   let o = 1;
-  for (let j = 0; j < rings; j++) {
-    const r = radii[j], off = (j % 2) * 0.5;
-    for (let i = 0; i < SEG; i++, o++) {
-      const a = ((i + off) / SEG) * Math.PI * 2, x = Math.cos(a) * r, z = Math.sin(a) * r;
-      const t = heightTone(x, z); pos[o * 3] = x; pos[o * 3 + 1] = t.h; pos[o * 3 + 2] = z; tone[o] = t.tone;
-    }
+  for (const { r, a } of rings) for (let i = 0; i < a.length; i++, o++) {
+    const x = Math.cos(a[i]) * r, z = Math.sin(a[i]) * r, t = heightTone(x, z);
+    pos[o * 3] = x; pos[o * 3 + 1] = t.h; pos[o * 3 + 2] = z; tone[o] = t.tone;
   }
-  const idx = new Uint32Array(SEG * 3 + (rings - 1) * SEG * 6);
+  const idx = new Uint32Array(tris * 3);
   let k = 0;
   for (let i = 0; i < SEG; i++) { idx[k++] = 0; idx[k++] = 1 + ((i + 1) % SEG); idx[k++] = 1 + i; }
-  for (let j = 0; j < rings - 1; j++) {
-    const a0 = 1 + j * SEG, b0 = 1 + (j + 1) * SEG;
-    for (let i = 0; i < SEG; i++) {
-      const i1 = (i + 1) % SEG, a = a0 + i, a1 = a0 + i1, b = b0 + i, b1 = b0 + i1;
-      idx[k++] = a; idx[k++] = b1; idx[k++] = b;
-      idx[k++] = a; idx[k++] = a1; idx[k++] = b1;
+  for (let n = 1; n < rings.length; n++) { // zip each ring to the next, whatever their counts
+    const A = rings[n - 1], B = rings[n], na = A.a.length, nb = B.a.length;
+    let ia = 0, ib = 0; const base = A.a[0], rel = (v) => { let d = (v - base) % TAU; if (d < -1e-9) d += TAU; return d; };
+    let b0 = 0; for (let i = 1; i < nb; i++) if (rel(B.a[i]) < rel(B.a[b0])) b0 = i; // start both at the same bearing
+    const angA = (i) => (i >= na ? TAU : rel(A.a[i])), angB = (i) => (i >= nb ? TAU + rel(B.a[b0]) : rel(B.a[(b0 + i) % nb]));
+    while (ia < na || ib < nb) {
+      const a = A.o + (ia % na), b = B.o + ((b0 + ib) % nb);
+      if (ib >= nb || (ia < na && angA(ia + 1) <= angB(ib + 1))) { idx[k++] = a; idx[k++] = A.o + ((ia + 1) % na); idx[k++] = b; ia++; }
+      else { idx[k++] = a; idx[k++] = B.o + ((b0 + ib + 1) % nb); idx[k++] = b; ib++; }
     }
   }
   const g = new THREE.BufferGeometry();
@@ -1171,7 +1180,17 @@ function initMaterials() {
     velvet: mat({ color: '#7c1823', roughness: 0.75, sheen: 1, sheenColor: '#ff8a8a', sheenRoughness: 0.35 }),
     dial: mat({ color: '#1a2340', roughness: 0.2, clearcoat: 1 }),
   };
-  M.headSkin = M.skin.clone(); M.headSkin.vertexColors = true;
+  const pores = canvasTex(256, 256, (x, w, h) => { // fine grain and pores, so skin catches light unevenly
+    const im = x.createImageData(w, h);
+    for (let i = 0; i < w * h; i++) { const px = i % w, py = (i / w) | 0, v = 150 + 40 * Math.sin(px * 0.196 * 2) * Math.sin(py * 0.147 * 2 + px * 0.049) + 90 * (Math.random() - 0.5); im.data[i * 4] = im.data[i * 4 + 1] = im.data[i * 4 + 2] = v; im.data[i * 4 + 3] = 255; }
+    x.putImageData(im, 0, 0);
+    x.fillStyle = 'rgba(30,30,30,.5)'; for (let i = 0; i < 260; i++) { x.beginPath(); x.arc(Math.random() * w, Math.random() * h, 0.8 + Math.random(), 0, 7); x.fill(); }
+  });
+  pores.wrapS = pores.wrapT = THREE.RepeatWrapping; pores.repeat.set(9, 6); pores.colorSpace = THREE.NoColorSpace;
+  M.headSkin = mat({ color: '#b28266', roughness: 0.5, sheen: 0.55, sheenColor: '#ffb08a', sheenRoughness: 0.5, vertexColors: true, bumpMap: pores, bumpScale: 0.5 });
+  M.eyeball = mat({ map: canvasTex(1024, 1024, drawEyeball), roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.03 });
+  M.ghutraWhiteW = windCloth(weave(mat({ color: '#f8f6f1', roughness: 0.86, sheen: 0.8, sheenColor: '#ffffff', sheenRoughness: 0.45, side: THREE.DoubleSide }), 'terlenka', 7, 7, 0.45), 'ghutra');
+  M.ghutraRedW = windCloth(weave(mat({ color: '#ffffff', map: shemagh, roughness: 0.86, sheen: 0.6, sheenColor: '#ffe6e6', sheenRoughness: 0.5, side: THREE.DoubleSide }), 'terlenka', 7, 7, 0.4, false), 'ghutra');
   M.leather.map = phTex('brown_leather', 'diff', 2, 2, true); M.leather.color.set('#9a7a66'); weave(M.leather, 'brown_leather', 2, 2, 0.8);
   weave(M.agal, 'brown_leather', 3, 3, 0.5, false);
   weave(M.ghutraWhite, 'terlenka', 7, 7, 0.45);
@@ -1182,7 +1201,7 @@ function initMaterials() {
 // A grown man's proportions, in camp metres: about 1.38 tall (1.8 m real, like the camels), the head
 // about a seventh of that, shoulders at 1.1. Faces +z. Feet at y = 0.
 const R = 0.25; // the head is modelled at this radius, then scaled by HEAD_K
-const HEAD_K = 0.4, NECK_Y = 1.12, HEAD_UP = 0.155; // head centre at NECK_Y + HEAD_UP
+const HEAD_K = 0.375, NECK_Y = 1.12, HEAD_UP = 0.185; // head centre at NECK_Y + HEAD_UP
 // the thobe's outline, ankle to collar: straight-falling, a little fuller over the hips, broad at the shoulders
 const THOBE_PTS = [[0.0, 0.034], [0.162, 0.035], [0.172, 0.05], [0.174, 0.09], [0.17, 0.2], [0.165, 0.35], [0.162, 0.5], [0.165, 0.65], [0.169, 0.75], [0.164, 0.86], [0.162, 0.95], [0.167, 1.03], [0.164, 1.08], [0.148, 1.12], [0.112, 1.15], [0.068, 1.166], [0.05, 1.172], [0.0, 1.175]];
 const depthK = (y) => lerp(0.8, 0.62, smooth(0.6, 1.0, y)); // a body is wider than it is deep
@@ -1195,7 +1214,7 @@ function thobeR(y) {
   return y < 0.035 ? 0.162 : 0;
 }
 const tummyAt = (y, phi, amt) => { const f = Math.max(0, Math.cos(phi)); return amt * Math.exp(-(((y - 0.84) / 0.13) ** 2)) * f * f; };
-const GHUTRA_PTS = [[0.0, 1.137], [0.09, 1.127], [0.17, 1.097], [0.229, 1.047], [0.263, 0.987], [0.28, 0.92], [0.287, 0.85], [0.282, 0.78], [0.271, 0.72], [0.263, 0.665], [0.262, 0.61], [0.27, 0.555], [0.3, 0.49], [0.355, 0.44], [0.395, 0.38], [0.415, 0.28], [0.42, 0.18]];
+const GHUTRA_PTS = [[0.0, 1.137], [0.09, 1.127], [0.17, 1.097], [0.229, 1.047], [0.263, 0.987], [0.28, 0.92], [0.287, 0.85], [0.282, 0.78], [0.271, 0.72], [0.263, 0.665], [0.262, 0.61], [0.27, 0.555], [0.305, 0.49], [0.39, 0.44], [0.55, 0.395], [0.655, 0.3], [0.67, 0.17], [0.665, 0.02], [0.655, -0.1]];
 const G_PROFILE = new THREE.SplineCurve(GHUTRA_PTS.map(([r, y]) => new THREE.Vector2(r, y))).getSpacedPoints(160);
 function ghutraR(y) {
   for (let i = 0; i < G_PROFILE.length - 1; i++) {
@@ -1211,6 +1230,44 @@ const BOT_DEFS = {
   C: { label: 'Camel bisht', robe: '#efe5cf', ghutra: 'white', bisht: '#c8ad84', bishtSheen: '#fff1d6', beard: 'goatee', tails: false, goldAgal: true, glasses: true, falcon: true, placket: 'gold', tummy: 0.018, pitch: 1.08 },
 };
 
+// Cloth in the wind: folds travelling down it, and the whole hem leaning downwind. aSway says how free each point is
+// (0 where it lies on the body, 1 at the hem). The walker's feet push the thobe and the cloak out in front of them.
+const CLOTH = { // ripple height, folds along the height (per unit), lean, how much of the ripple is outward only
+  robe: [0.007, 16, 0.02, 0.2, 1], bisht: [0.012, 14, 0.035, 0.9, 1], ghutra: [0.022, 13, 0.07, 0.9, 0],
+};
+function windCloth(m, kind, feet = { value: new THREE.Vector2() }, depth = false) {
+  const [A, K, L, B, F] = CLOTH[kind].map((v) => v.toFixed(4)), prev = m.onBeforeCompile;
+  const phase = `float clH = modelMatrix[3].x * 1.7 + modelMatrix[3].z * 2.3, clA = atan(position.x, position.z), clG = 0.25 + uGust;
+        float cl1 = clA * 3.0 + position.y * ${K} + uWT * 4.4 + clH, cl2 = clA * 7.0 - position.y * ${K} * 1.7 - uWT * 6.7 + clH * 2.0;`;
+  m.onBeforeCompile = (sh, r) => {
+    prev.call(m, sh, r);
+    sh.uniforms.uWT = U.uTime; sh.uniforms.uGust = GUST; sh.uniforms.uFeet = feet;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uWT, uGust;\nuniform vec2 uFeet;\nattribute float aSway;')
+      .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+        ${depth ? '' : phase}
+        objectNormal.y -= aSway * ${A} * ${K} * clG * (cos(cl1) - 0.85 * cos(cl2));
+        objectNormal = normalize(objectNormal);`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        ${depth ? phase : ''}
+        { vec2 clR = position.xz / max(length(position.xz), 1e-4);
+          transformed.xz += clR * aSway * ${A} * clG * (sin(cl1) + 0.5 * sin(cl2) + ${B});
+          vec3 clW = transpose(mat3(modelMatrix)) * vec3(${CW.toFixed(4)}, 0.0, ${SW.toFixed(4)});
+          transformed.xz += normalize(clW.xz + 1e-5) * aSway * aSway * ${L} * clG * (1.0 + 0.45 * sin(uWT * 1.9 + clH));
+          transformed.z += ${F} * mix(uFeet.y, uFeet.x, smoothstep(-0.07, 0.07, position.x)) * smoothstep(0.62, 0.05, position.y) * 0.62; }`);
+  };
+  const pk = depth ? () => 'depth' : m.customProgramCacheKey.bind(m);
+  m.customProgramCacheKey = () => pk() + '|cloth-' + kind;
+  if (!depth) m.userData.cloth = windCloth(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: m.side }), kind, feet, true);
+  return m;
+}
+function freeAt(g, f) { // mark how free each point of a cloth is, by its height
+  const p = g.attributes.position, a = new Float32Array(p.count);
+  for (let i = 0; i < p.count; i++) a[i] = f(p.getY(i));
+  g.setAttribute('aSway', new THREE.BufferAttribute(a, 1));
+  return g;
+}
+function headSlim(g) { const p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setX(i, p.getX(i) * lerp(1, 0.9, smooth(-0.42, -0.2, p.getY(i)))); } // close round the narrow head, full width on the shoulders
+const FREE = { robe: (y) => smooth(0.8, 0.04, y), bisht: (y) => smooth(1.0, 0.07, y), ghutra: (y) => smooth(-0.3, -0.95, y) };
 function thobeGeometry(tummy) {
   const pts = new THREE.SplineCurve(THOBE_PTS.map(([r, y]) => new THREE.Vector2(r, y))).getSpacedPoints(70);
   const g = new THREE.LatheGeometry(pts, 120, Math.PI); // seam at the back
@@ -1233,7 +1290,7 @@ function ghutraGeometry(openHalf = 0.92, flap = 0.11) {
   const pos = [], uv = [], edgeL = [], edgeR = [], bottom = [];
   for (let j = 0; j < rows; j++) {
     const r0 = prof[j].x, y0 = prof[j].y;
-    const h = openHalf * smooth(0.99, 0.925, y0);
+    const h = openHalf * smooth(0.98, 0.915, y0), hem = j < rows - 1 && openHalf * smooth(0.98, 0.915, prof[j + 1].y) > 0;
     const lower = smooth(0.8, 0.6, y0);
     for (let i = 0; i <= segU; i++) {
       const u = i / segU, phi = h + u * (2 * Math.PI - 2 * h);
@@ -1241,11 +1298,11 @@ function ghutraGeometry(openHalf = 0.92, flap = 0.11) {
       const r = r0 + Math.sin(phi * 8 + 0.7) * 0.006 * lower;
       const flapW = h > 0.01 ? smooth(h + 0.9, h + 0.05, fromFront) : 0;
       const y = y0 - flap * lower * flapW - 0.865;
-      const P = new THREE.Vector3(Math.sin(phi) * r, y, Math.cos(phi) * r * lerp(1, 0.66, smooth(0.5, 0.3, y0))); // lying flatter on the shoulders and back
+      const P = new THREE.Vector3(Math.sin(phi) * r, y, Math.cos(phi) * r * lerp(1, 0.78, smooth(0.5, 0.3, y0))); // lying flatter on the shoulders and back
       pos.push(P.x, P.y, P.z);
       uv.push(u, 1 - j / (rows - 1));
-      if (h > 0.02 && i === 0) edgeL.push(P);
-      if (h > 0.02 && i === segU) edgeR.push(P);
+      if ((h > 0 || hem) && i === 0) edgeL.push(P);
+      if ((h > 0 || hem) && i === segU) edgeR.push(P);
       if (j === rows - 1 && i % 3 === 0) bottom.push(P);
     }
   }
@@ -1286,31 +1343,39 @@ function makeTassel(tummy) {
   g.add(t);
   return g;
 }
-function makeBisht(bm, tummy) {
+function makeBisht(bm, tummy, gold = M.gold) {
   const rows = 56, segU = 112, yTop = 1.15, yBot = 0.07;
-  const pos = [], uv = [], edgeL = [], edgeR = [], neck = [];
+  const pos = [], uv = [], open = (v) => 0.3 + 0.32 * v;
+  const at = (phi, y, off, out = new THREE.Vector3()) => {
+    const v = (yTop - y) / (yTop - yBot), dk = lerp(depthK(y), 1, 0.25 * v), sx = Math.sin(phi); // the cloak hangs a little rounder than the body under it
+    const r = thobeR(y) + 0.014 + 0.024 * v * v + tummyAt(y, phi, tummy) / dk + Math.sin(phi * 9 + 1.3) * 0.007 * v * v + off;
+    const over = 0.026 * sx * sx * smooth(1.135, 1.06, y) * lerp(0.45, 1, smooth(0.2, 0.75, y)); // it lies over the shoulders and the tops of the arms
+    return out.set(sx * (r + over), y, Math.cos(phi) * r * dk);
+  };
+  const P = new THREE.Vector3();
   for (let j = 0; j < rows; j++) {
-    const v = j / (rows - 1), y = lerp(yTop, yBot, v), h = 0.3 + 0.32 * v;
-    for (let i = 0; i <= segU; i++) {
-      const u = i / segU, phi = h + u * (2 * Math.PI - 2 * h);
-      const dk = lerp(depthK(y), 1, 0.25 * v); // the cloak hangs a little rounder than the body under it
-      const r = thobeR(y) + 0.014 + 0.024 * v * v + tummyAt(y, phi, tummy) / dk + Math.sin(phi * 9 + 1.3) * 0.007 * v * v;
-      pos.push(Math.sin(phi) * r, y, Math.cos(phi) * r * dk);
-      uv.push(u, 1 - v);
-      const ro = r + 0.004;
-      if (i === 0) edgeL.push(new THREE.Vector3(Math.sin(phi) * ro, y, Math.cos(phi) * ro * dk));
-      if (i === segU) edgeR.push(new THREE.Vector3(Math.sin(phi) * ro, y, Math.cos(phi) * ro * dk));
-      if (j === 0 && i % 4 === 0) neck.push(new THREE.Vector3(Math.sin(phi) * ro, y + 0.002, Math.cos(phi) * ro * dk));
-    }
+    const v = j / (rows - 1), y = lerp(yTop, yBot, v), h = open(v);
+    for (let i = 0; i <= segU; i++) { const u = i / segU; at(h + u * (2 * Math.PI - 2 * h), y, 0, P); pos.push(P.x, P.y, P.z); uv.push(u, 1 - v); }
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   geo.setIndex(gridIndices(rows, segU));
   geo.computeVertexNormals();
+  const band = (n, m, f) => { // a ribbon of n by m, lying just off the cloth
+    const bp = [], bu = [];
+    for (let j = 0; j < n; j++) for (let i = 0; i <= m; i++) { f(j / (n - 1), i / m, P); bp.push(P.x, P.y, P.z); bu.push(i / m, j / (n - 1)); }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(bp, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(bu, 2));
+    g.setIndex(gridIndices(n, m)); g.computeVertexNormals();
+    return new THREE.Mesh(freeAt(g, FREE.bisht), gold);
+  };
   const g = new THREE.Group();
-  g.add(new THREE.Mesh(geo, bm));
-  g.add(tube(edgeL, 0.0072, M.gold, 64), tube(edgeR, 0.0072, M.gold, 64), tube(neck, 0.0065, M.gold, 96));
+  g.add(new THREE.Mesh(freeAt(geo, FREE.bisht), bm));
+  const wide = (v) => lerp(0.17, 0.1, v);
+  g.add(band(rows, 4, (v, u, o) => at(open(v) - 0.012 + u * wide(v), lerp(yTop, yBot, v), 0.0035, o)));
+  g.add(band(rows, 4, (v, u, o) => at(-open(v) + 0.012 - (1 - u) * wide(v), lerp(yTop, yBot, v), 0.0035, o)));
+  g.add(band(4, 96, (v, u, o) => at(0.3 + u * (2 * Math.PI - 0.6), lerp(yTop + 0.002, yTop - 0.017, v), 0.0035, o)));
   return g;
 }
 // A real hand: palm, four fingers resting a little curled toward it, and a thumb, in one mesh
@@ -1327,31 +1392,32 @@ function handGeometry(side) {
   parts.push(place(th, -side * 0.012, -0.012, 0.024, 0, -0.65, -side * 0.35));
   return (handGeos[side] = merged(parts));
 }
+const ARM_U = 0.22, ARM_F = 0.29; // shoulder to elbow, elbow to the middle of the hand
 function makeArm(side, d, robeMat, bishtMat) {
-  const pivot = new THREE.Group();
-  pivot.position.set(side * 0.163, 1.055, 0);
-  const sleeveMat = bishtMat || robeMat, LEN = 0.44;
-  const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(0.05, bishtMat ? 0.078 : 0.058, LEN, 28), sleeveMat);
-  sleeve.position.y = -LEN / 2;
+  const pivot = new THREE.Group(), fore = new THREE.Group();
+  pivot.position.set(side * 0.163, 1.055, 0); fore.position.y = -ARM_U; pivot.add(fore);
+  const sleeveMat = bishtMat || robeMat, LEN = 0.44 - ARM_U, rE = bishtMat ? 0.062 : 0.053;
+  const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.05, rE, ARM_U, 28, 1, true), sleeveMat); upper.position.y = -ARM_U / 2;
+  const sleeve = new THREE.Mesh(new THREE.CylinderGeometry(rE, bishtMat ? 0.078 : 0.058, LEN, 28, 1, !!bishtMat), sleeveMat); sleeve.position.y = -LEN / 2;
   const shoulder = ball(sleeveMat, 0.054, 0.046, 0.05); shoulder.position.y = -0.004; // rounded into the slope of the shoulder
-  pivot.add(sleeve, shoulder);
+  pivot.add(upper, shoulder); fore.add(sleeve, ball(sleeveMat, rE * 0.995));
   if (bishtMat) {
     const band = new THREE.Mesh(new THREE.TorusGeometry(0.076, 0.0075, 8, 36), M.gold);
     band.rotation.x = Math.PI / 2; band.position.y = -LEN + 0.003;
-    const inner = new THREE.Mesh(new THREE.CylinderGeometry(0.046, 0.05, 0.05, 24), robeMat);
-    inner.position.y = -LEN - 0.012;
-    pivot.add(band, inner);
+    const inner = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.05, 0.16, 24), robeMat);
+    inner.position.y = -LEN + 0.045;
+    fore.add(band, inner);
   } else {
     const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.056, 0.0075, 8, 36), robeMat);
     cuff.rotation.x = Math.PI / 2; cuff.position.y = -LEN + 0.002;
-    pivot.add(cuff);
+    fore.add(cuff);
   }
   const wrist = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.03, 0.06, 14), M.skin); // the wrist, out of the cuff
-  wrist.position.y = -LEN - 0.02; pivot.add(wrist);
+  wrist.position.y = -LEN - 0.02; fore.add(wrist);
   const hand = new THREE.Group();
   hand.position.y = -LEN - 0.04;
   hand.scale.setScalar(1.3);
-  pivot.add(hand);
+  fore.add(hand);
   const gloved = d.falcon && side > 0;
   const hm = gloved ? M.glove : M.skin;
   if (gloved) {
@@ -1363,12 +1429,12 @@ function makeArm(side, d, robeMat, bishtMat) {
   hand.add(finger);
   if (d.watch && side > 0) {
     const band = new THREE.Mesh(new THREE.TorusGeometry(0.053, 0.006, 8, 32), M.gold);
-    band.rotation.x = Math.PI / 2; band.position.y = -0.462; band.scale.setScalar(0.6);
+    band.rotation.x = Math.PI / 2; band.position.y = -LEN - 0.022; band.scale.setScalar(0.6);
     const face = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.007, 24), M.gold);
-    face.rotation.z = Math.PI / 2; face.position.set(0.033, -0.462, 0);
+    face.rotation.z = Math.PI / 2; face.position.set(0.033, -LEN - 0.022, 0);
     const dial = new THREE.Mesh(new THREE.CircleGeometry(0.0155, 24), M.dial);
-    dial.rotation.y = Math.PI / 2; dial.position.set(0.0372, -0.462, 0); dial.scale.setScalar(0.7);
-    pivot.add(band, face, dial);
+    dial.rotation.y = Math.PI / 2; dial.position.set(0.0372, -LEN - 0.022, 0); dial.scale.setScalar(0.7);
+    fore.add(band, face, dial);
   }
   if (d.beads && side < 0) {
     const n = 26, beads = new THREE.InstancedMesh(BEAD, M.amber, n);
@@ -1382,7 +1448,7 @@ function makeArm(side, d, robeMat, bishtMat) {
     tas.position.set(0, -0.115, 0.028);
     hand.add(beads, tas);
   }
-  return { pivot, hand, finger };
+  return { pivot, fore, hand, finger };
 }
 // A real face, sculpted from the head sphere: brow ridge, eye sockets, a nose with a bridge and wings,
 // cheekbones, lips, a narrower jaw and a longer chin. Works on unit directions (z = forward).
@@ -1393,8 +1459,8 @@ function faceBump(x, y, z) {
   const ax = Math.abs(x);
   let d = 0;
   const ny = clamp((0.04 - y) / 0.26, 0, 1); // 0 at the bridge, 1 at the tip
-  d += (0.02 + 0.17 * ny * ny) * Math.exp(-(x * x) / (0.0025 + 0.006 * ny)) * smooth(-0.34, -0.25, y) * (1 - smooth(0.04, 0.12, y));
-  d += 0.035 * g2(ax - 0.085, y + 0.25, 0.05) * smooth(-0.33, -0.26, y); // nostril wings
+  d += (0.035 + 0.13 * ny * ny) * Math.exp(-(x * x) / (0.0025 + 0.006 * ny)) * smooth(-0.34, -0.25, y) * (1 - smooth(0.04, 0.12, y));
+  d += 0.05 * g2(ax - 0.09, y + 0.25, 0.05) * smooth(-0.33, -0.26, y); // nostril wings
   d -= 0.05 * g2(ax - 0.31, y - 0.0, 0.12); // eye sockets
   d += 0.03 * g2(ax - 0.28, y - 0.15, 0.11); // brow ridge
   d += 0.028 * g2(ax - 0.5, y + 0.13, 0.14); // cheekbones
@@ -1432,20 +1498,29 @@ function beardMask(beard, x, y, z) {
   b = Math.max(b, mo * smooth(0.3, 0.6, z));
   b = Math.max(b, smooth(0.04, 0.015, Math.hypot(ax - 0.19, (y + 0.43) * 0.7)) * smooth(0.3, 0.6, z)); // joined down past the mouth corners
   b *= 1 - smooth(0.062, 0.03, Math.hypot(x / 1.8, (y + 0.445) * 1.05)); // the lips stay clear
-  if (beard === 'goatee') b *= Math.max(smooth(0.24, 0.14, ax), mo);
+  if (beard === 'goatee') b *= Math.max(smooth(0.05, -0.05, ax - lerp(0.17, 0.09, smooth(-0.5, -0.85, y)) + 0.02 * sn(x * 40, y * 40)) * smooth(-0.93, -0.8, y), mo); // rounding in toward the chin
   return clamp(b, 0, 1);
 }
+// The features are worked out on a ball, small and close together; a real face fills the front of the head,
+// so the front of the ball is spread out, and the head made narrower than it is tall, with a jaw and a chin.
+const FM = new THREE.Vector3();
 function facePoint(n, out = new THREE.Vector3()) { // unit direction → point on the face, head-local
-  out.copy(n).multiplyScalar(R * (1 + faceBump(n.x, n.y, n.z)));
-  out.x *= 1 - 0.14 * smooth(-0.05, -0.85, n.y) - 0.09; // narrower jaw, slimmer head
-  if (out.y < 0) out.y *= 1.1; // a longer lower face
+  const b = faceBump(n.x, n.y, n.z);
+  FM.set(n.x, n.y, n.z * lerp(1, 0.72, smooth(-0.2, 0.6, n.z))).normalize();
+  const x = FM.x, y = FM.y, ax = Math.abs(x);
+  out.copy(FM).multiplyScalar(R * (1 + b * 1.12));
+  const low = smooth(-0.15, -0.95, y);
+  out.x *= 0.8 - 0.18 * low + 0.05 * g2(ax - 0.75, y + 0.5, 0.25); // the sides run down to the corners of the jaw, then in to the chin
+  out.z *= lerp(1.04, 0.97, low);
+  out.z -= R * 0.1 * smooth(0.35, 0.95, y) * smooth(0, 0.5, FM.z); // the forehead slopes back
+  if (y < 0) out.y *= 1.17;
   return out;
 }
 function onHead(x, y, z, off = 0) { const n = new THREE.Vector3(x, y, z).normalize(); return { pos: facePoint(n).addScaledVector(n, off), n }; }
 const headGeos = {};
 function headGeometry(beard) { // the sculpted head, its skin tones painted into the vertices
   if (headGeos[beard]) return headGeos[beard];
-  const g = new THREE.SphereGeometry(1, 112, 84), p = g.attributes.position, col = [], n = new THREE.Vector3(), v = new THREE.Vector3();
+  const g = new THREE.SphereGeometry(1, 176, 140), p = g.attributes.position, col = [], n = new THREE.Vector3(), v = new THREE.Vector3();
   for (let i = 0; i < p.count; i++) {
     n.set(p.getX(i), p.getY(i), p.getZ(i)).normalize();
     facePoint(n, v); p.setXYZ(i, v.x, v.y, v.z);
@@ -1455,7 +1530,7 @@ function headGeometry(beard) { // the sculpted head, its skin tones painted into
     const st = beardMask(beard, x, y, z); // stubble where the beard grows, so its edge fades into the skin
     mul(1, 1 - 0.55 * st, 1 - 0.57 * st, 1 - 0.56 * st);
     const lip = Math.max(g2(x / 1.55, y + 0.405, 0.028), g2(x / 1.7, y + 0.47, 0.04)) * fr;
-    mul(1, 1 - 0.22 * lip, 1 - 0.48 * lip, 1 - 0.42 * lip); // lips: deeper, rosier
+    mul(1, 1 - 0.2 * lip, 1 - 0.55 * lip, 1 - 0.45 * lip); // lips: deeper, rosier
     const under = g2(ax - 0.3, y + 0.105, 0.055) * fr;
     mul(1, 1 - 0.14 * under, 1 - 0.17 * under, 1 - 0.12 * under); // a little shadow under the eyes
     const sock = g2(ax - 0.31, y - 0.04, 0.09) * fr;
@@ -1502,46 +1577,59 @@ function orient(o, n, roll = 0) {
   o.quaternion.setFromUnitVectors(Z_AXIS, n);
   if (roll) o.quaternion.multiply(new THREE.Quaternion().setFromAxisAngle(Z_AXIS, roll));
 }
+// A real eye: a ball that turns in its socket, and two lids that close over it from the corners.
+function drawEyeball(x, w, h) { // laid out from the pupil (top) round to the back
+  const px = (deg) => (deg / 180) * h, G = x.createLinearGradient(0, 0, 0, h);
+  G.addColorStop(0, '#efe8df'); G.addColorStop(0.3, '#ece3d8'); G.addColorStop(0.42, '#dcc0b0'); G.addColorStop(1, '#b98a7c');
+  x.fillStyle = G; x.fillRect(0, 0, w, h);
+  x.strokeStyle = 'rgba(176,70,58,.16)'; x.lineWidth = 1.4; // a few fine veins, from the back forward
+  for (let i = 0; i < 46; i++) { let u = Math.random() * w, v = px(85); x.beginPath(); x.moveTo(u, v); while (v > px(40 + Math.random() * 22)) { u += (Math.random() - 0.5) * 22; v -= 12; x.lineTo(u, v); } x.stroke(); }
+  const R1 = px(29), g = x.createLinearGradient(0, 0, 0, R1); // the iris: amber round the pupil, darker outward, a dark ring at its edge
+  g.addColorStop(0, '#7a4c22'); g.addColorStop(0.45, '#6a3f1c'); g.addColorStop(0.8, '#42240f'); g.addColorStop(0.93, '#1c0e06'); g.addColorStop(1, 'rgba(40,24,16,.35)');
+  x.fillStyle = g; x.fillRect(0, 0, w, R1);
+  for (let i = 0; i < 520; i++) { const u = Math.random() * w, a = 0.1 + Math.random() * 0.25; x.strokeStyle = Math.random() < 0.55 ? `rgba(196,132,66,${a})` : `rgba(20,8,2,${a})`; x.lineWidth = 1 + Math.random() * 3; x.beginPath(); x.moveTo(u, px(11)); x.lineTo(u + (Math.random() - 0.5) * 14, px(17 + Math.random() * 10)); x.stroke(); }
+  x.fillStyle = '#070403'; x.fillRect(0, 0, w, px(11));
+}
+const EYE = {}; // shared shapes
+const EYE_R = 0.03;
 function makeEye(side) {
-  const { pos, n } = onHead(side * 0.31, 0.0, 0.95, 0.004);
-  const g = new THREE.Group();
-  g.position.copy(pos); orient(g, n.clone().lerp(Z_AXIS, 0.5).normalize());
-  g.scale.setScalar(1.18); // real proportions: an eye is about a fifth of the face's width
-  const open = new THREE.Group();
-  const lash = new THREE.Mesh(new THREE.TorusGeometry(0.04, 0.0022, 6, 20, 1.0), M.hair);
-  lash.rotation.z = Math.PI / 2 - 0.5; lash.position.set(0, -0.0285, 0.0105);
-  open.add(
-    ball(M.sclera, 0.026, 0.0125, 0.008, 0, 0, 0.001),
-    ball(M.limbal, 0.0104, 0.0104, 0.0038, 0, -0.0008, 0.0068), // the dark ring round the iris
-    ball(M.iris, 0.0092, 0.0092, 0.004, 0, -0.0008, 0.0074),
-    ball(M.irisIn, 0.0062, 0.0062, 0.003, 0, -0.0008, 0.0092), // lighter brown nearer the pupil
-    ball(M.eye, 0.0042, 0.0042, 0.002, 0, -0.0008, 0.0108),
-    ball(M.eyeHi, 0.0018, 0.0018, 0.0012, -0.0035 * side, 0.0032, 0.0122),
-    ball(M.lid, 0.029, 0.0095, 0.0105, 0, 0.0128, 0.002), // upper lid, hooded
-    ball(M.lid, 0.026, 0.004, 0.0085, 0, -0.0118, 0.001), // lower lid
-    lash,
-  );
-  const happy = new THREE.Mesh(new THREE.TorusGeometry(0.03, 0.0022, 6, 20, 1.1), M.hair); // closed, smiling
-  happy.rotation.z = -Math.PI / 2 - 0.55; happy.position.set(0, 0.026, 0.008); happy.visible = false;
-  const x = new THREE.Group();
-  for (const a of [0.785, -0.785]) { const c = new THREE.Mesh(new THREE.CapsuleGeometry(0.0035, 0.03, 3, 8), M.eye); c.rotation.z = a; c.position.z = 0.008; x.add(c); }
-  x.visible = false;
-  g.add(open, happy, x);
-  return { g, open, happy, x };
+  if (!EYE.ball) {
+    EYE.ball = new THREE.SphereGeometry(EYE_R, 48, 40).rotateX(Math.PI / 2);
+    EYE.up = new THREE.SphereGeometry(EYE_R * 1.075, 36, 14, 0, Math.PI * 2, 0, Math.PI / 2); // half a shell: it turns about the line through the corners
+    EYE.lo = EYE.up.clone().rotateX(Math.PI).scale(0.965, 0.965, 0.965);
+    EYE.lash = new THREE.TorusGeometry(EYE_R * 1.085, 0.0013, 6, 40, Math.PI).rotateX(Math.PI / 2);
+    EYE.rim = new THREE.TorusGeometry(EYE_R * 1.03, 0.0011, 6, 40, Math.PI).rotateX(Math.PI / 2);
+  }
+  const { pos, n } = onHead(side * 0.31, 0.0, 0.95, 0);
+  const g = new THREE.Group(), dir = n.clone().lerp(Z_AXIS, 0.6).normalize();
+  g.position.copy(pos).addScaledVector(dir, -0.0125); orient(g, dir);
+  g.scale.set(1.22, 1.08, 0.66); // set in a shallow curve, not a marble
+  g.rotateZ(side * 0.07); // the outer corner a touch higher
+  const eb = new THREE.Mesh(EYE.ball, M.eyeball), up = new THREE.Group(), lo = new THREE.Group();
+  up.add(new THREE.Mesh(EYE.up, M.lid), new THREE.Mesh(EYE.lash, M.hair));
+  lo.add(new THREE.Mesh(EYE.lo, M.lid), new THREE.Mesh(EYE.rim, M.lid));
+  g.add(eb, up, lo);
+  return { g, eb, up, lo };
 }
-function makeBrow(side) {
-  const { pos, n } = onHead(side * 0.29, 0.15, 0.94, 0.005);
-  // a real brow: thick at the inner end, arching, thinning to a point outside (long along local y, arching along local x)
-  const inner = side > 0 ? 1 : -1;
-  const pts = [], N = 7;
-  for (let i = 0; i <= N; i++) { const t = i / N, yy = (t - 0.5) * 0.068; pts.push(V3(0.007 * Math.sin(Math.PI * clamp(0.5 - inner * yy / 0.068 + 0.15, 0, 1)), yy, 0)); }
-  const b = new THREE.Mesh(sweep(pts, (t) => { const u = inner > 0 ? 1 - t : t; return lerp(0.0022, 0.0058, Math.pow(u, 0.8)); }, 8), M.brow);
-  b.scale.set(1, 1, 0.42);
-  b.position.copy(pos);
-  b.userData = { n, side };
-  return b;
+function setEye(e, open, yaw, pitch) { // open: 1 wide, 0 shut; pitch > 0 looks down. The lids follow the gaze
+  const p = clamp(pitch, -0.35, 0.45);
+  e.eb.rotation.set(p, clamp(yaw, -0.55, 0.55) - e.g.userData.yaw, 0);
+  e.up.rotation.x = lerp(0.2, -0.33 + p * 0.55, open);
+  e.lo.rotation.x = lerp(0.2, 0.33 + p * 0.25, open);
 }
-const setBrow = (b, theta) => orient(b, b.userData.n, Math.PI / 2 + theta);
+function makeBrow(side) { // hairs, lying outward along the ridge, thick at the inner end and thinning to a point
+  const { pos, n } = onHead(side * 0.29, 0.15, 0.94, 0.001), hairs = [], g = new THREE.Group();
+  for (let i = 0; i < 170; i++) {
+    const t = i / 170, th = lerp(0.0075, 0.0018, Math.pow(t, 1.4)), y = (Math.random() - 0.5) * 2 * th, arch = 0.011 * Math.sin(Math.PI * clamp(t * 0.8 + 0.1, 0, 1));
+    const h = new THREE.ConeGeometry(0.0011, 0.015, 4).translate(0, 0.006, 0);
+    hairs.push(place(h, -side * lerp(-0.046, 0.05, t) * -1, arch + y, 0.0015 - 0.012 * t * t, 0, -0.12, side * -lerp(0.75, 1.75, Math.sqrt(t))));
+  }
+  g.add(new THREE.Mesh(merged(hairs), M.brow));
+  g.position.copy(pos);
+  g.userData = { n, side };
+  return g;
+}
+const setBrow = (b, theta) => orient(b, b.userData.n, theta);
 function makeGlasses() {
   const g = new THREE.Group(), s = new THREE.Shape();
   s.moveTo(-0.036, 0.02);
@@ -1553,11 +1641,11 @@ function makeGlasses() {
   const rim = s.getPoints(48).map((p) => new THREE.Vector3(p.x, p.y, 0));
   const lenses = [];
   for (const side of [-1, 1]) {
-    const n = new THREE.Vector3(side * 0.36, -0.01, 0.93).normalize();
+    const { pos, n } = onHead(side * 0.33, -0.01, 0.95, 0.036);
     const lg = new THREE.Group();
-    lg.position.copy(n).multiplyScalar(R + 0.03);
-    lg.quaternion.setFromUnitVectors(Z_AXIS, n.clone().lerp(Z_AXIS, 0.55).normalize());
-    if (side < 0) lg.scale.x = -1;
+    lg.position.copy(pos); lg.scale.setScalar(1.3);
+    lg.quaternion.setFromUnitVectors(Z_AXIS, n.clone().lerp(Z_AXIS, 0.7).normalize());
+    if (side < 0) lg.scale.x = -1.3;
     lg.add(new THREE.Mesh(lensGeo, M.lens), tube(rim, 0.0028, M.gold, 96, true));
     g.add(lg); lenses.push({ lg, side });
   }
@@ -1567,7 +1655,7 @@ function makeGlasses() {
   g.add(tube([inner[0], mid, inner[1]], 0.0026, M.gold, 16));
   for (const { lg, side } of lenses) {
     const a = lg.localToWorld(new THREE.Vector3(0.04, 0.017, 0));
-    g.add(tube([a, a.clone().add(new THREE.Vector3(side * 0.02, 0, -0.06)), a.clone().add(new THREE.Vector3(side * 0.03, 0, -0.12))], 0.0024, M.gold, 12));
+    g.add(tube([a, V3(side * 0.2, a.y + 0.004, a.z - 0.05), V3(side * 0.222, a.y + 0.002, 0.03)], 0.0026, M.gold, 16));
   }
   return g;
 }
@@ -1593,8 +1681,8 @@ function makeAgal(tails, goldAccent) {
 function buildFalcon() {
   const g = new THREE.Group();
   const brown = mat({ color: '#7d6448', roughness: 0.8, sheen: 0.5, sheenColor: '#c8b08a', sheenRoughness: 0.6 });
-  const cream = mat({ color: '#eadcbc', roughness: 0.85 });
-  const dark = mat({ color: '#4a3826', roughness: 0.8 });
+  const cream = mat({ map: canvasTex(128, 128, (x, w, h) => { x.fillStyle = '#cdb48c'; x.fillRect(0, 0, w, h); x.fillStyle = '#5e452c'; for (let i = 0; i < 150; i++) { x.beginPath(); x.ellipse(Math.random() * w, Math.random() * h, 1.3, 4, 0, 0, 7); x.fill(); } }), roughness: 0.85 });
+  const dark = mat({ color: '#5f4a34', roughness: 0.8 });
   const hoodM = mat({ color: '#7a2a1c', roughness: 0.45, clearcoat: 0.6 });
   const yellow = mat({ color: '#e8b830', roughness: 0.5 }, false);
   const beakM = mat({ color: '#2a2a2e', roughness: 0.35 }, false);
@@ -1635,12 +1723,15 @@ function buildBot(d) {
   const root = new THREE.Group(), body = new THREE.Group();
   root.add(body);
 
-  body.add(new THREE.Mesh(thobeGeometry(d.tummy), robeMat));
+  const stride = { value: new THREE.Vector2() }; // where the feet are, for the cloth
+  const robeW = windCloth(weave(mat({ color: d.robe, roughness: 0.82, sheen: 0.75, sheenColor: '#ffffff', sheenRoughness: 0.5 }), 'terlenka', 9, 6, 0.4), 'robe', stride);
+  body.add(new THREE.Mesh(freeAt(thobeGeometry(d.tummy), FREE.robe), robeW));
   const feet = [];
   for (const sx of [-1, 1]) { const f = makeFoot(); f.scale.setScalar(1.3); f.position.set(sx * 0.075, 0, 0.065); f.rotation.y = sx * 0.12; body.add(f); feet.push(f); }
   if (d.placket) body.add(makePlacket(robeMat, d.placket === 'gold' ? M.gold : M.pearl, d.tummy));
   if (d.tassel) body.add(makeTassel(d.tummy));
-  if (bishtMat) body.add(makeBisht(bishtMat, d.tummy));
+  if (bishtMat) body.add(makeBisht(windCloth(weave(mat({ color: d.bisht, roughness: 0.6, sheen: 1, sheenColor: d.bishtSheen, sheenRoughness: 0.32, side: THREE.DoubleSide }), 'poly_wool_herringbone', 7, 5, 0.6), 'bisht', stride), d.tummy,
+    windCloth(weave(mat({ color: '#d8a544', metalness: 0.85, roughness: 0.42, side: THREE.DoubleSide }, false), 'poly_wool_herringbone', 2, 40, 0.8, false), 'bisht', stride)));
   const armL = makeArm(1, d, robeMat, bishtMat), armR = makeArm(-1, d, robeMat, bishtMat);
   body.add(armL.pivot, armR.pivot);
 
@@ -1656,12 +1747,12 @@ function buildBot(d) {
   head.add(new THREE.Mesh(headGeometry(d.beard), M.headSkin));
 
   const eyes = [makeEye(-1), makeEye(1)];
-  eyes.forEach((e) => head.add(e.g));
+  eyes.forEach((e) => { head.add(e.g); e.g.userData.yaw = Math.atan2(new THREE.Vector3(0, 0, 1).applyQuaternion(e.g.quaternion).x, 1) * 0.92; });
   const brows = [makeBrow(-1), makeBrow(1)];
   brows.forEach((b) => { setBrow(b, -b.userData.side * 0.12); head.add(b); });
   for (const side of [-1, 1]) { // a faint flush on the cheeks, mostly gone now: real faces don't blush pink discs
     const { pos, n } = onHead(side * 0.5, -0.15, 0.85, 0.003);
-    const c = new THREE.Mesh(new THREE.CircleGeometry(0.035, 24), blushMat);
+    const c = new THREE.Mesh(new THREE.CircleGeometry(0.03, 24), blushMat);
     c.position.copy(pos); orient(c, n); c.scale.set(1.3, 0.8, 1);
     head.add(c);
   }
@@ -1679,16 +1770,16 @@ function buildBot(d) {
   mouthOpen.visible = false;
   head.add(smileM, mouthOpen);
   { const bm = new THREE.Mesh(beardGeometry(d.beard), M.beardHair); bm.renderOrder = 1; head.add(bm); }
-  for (const sx of [-1, 1]) { const { pos, n } = onHead(sx * 0.055, -0.285, 0.95, -0.004); const ns = ball(M.nostril, 0.0095, 0.005, 0.009); ns.position.copy(pos); orient(ns, n.clone().lerp(new THREE.Vector3(0, -1, 0), 0.6).normalize()); head.add(ns); } // nostrils
+  for (const sx of [-1, 1]) { const { pos, n } = onHead(sx * 0.055, -0.285, 0.95, -0.004); const ns = ball(M.nostril, 0.0115, 0.006, 0.011); ns.position.copy(pos); orient(ns, n.clone().lerp(new THREE.Vector3(0, -1, 0), 0.6).normalize()); head.add(ns); } // nostrils
 
   const gh = ghutraGeometry();
-  const ghMat = d.ghutra === 'red' ? M.ghutraRed : M.ghutraWhite;
-  head.add(new THREE.Mesh(gh.geo, ghMat), tube(gh.hem, 0.0065, ghMat, 120), tube(gh.bottom, 0.006, ghMat, 120));
-  head.add(makeAgal(d.tails, d.goldAgal));
+  const ghMat = d.ghutra === 'red' ? M.ghutraRedW : M.ghutraWhiteW;
+  for (const o of [new THREE.Mesh(gh.geo, ghMat), tube(gh.hem, 0.0065, ghMat, 120), tube(gh.bottom, 0.006, ghMat, 120)]) { freeAt(o.geometry, FREE.ghutra); headSlim(o.geometry); head.add(o); }
+  const agal = makeAgal(d.tails, d.goldAgal); agal.scale.x = 0.9; head.add(agal);
   const glasses = d.glasses ? makeGlasses() : null;
   if (glasses) head.add(glasses);
 
-  root.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  root.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; if (o.material.userData.cloth) o.customDepthMaterial = o.material.userData.cloth; } });
 
   const blob = new THREE.Mesh(new THREE.CircleGeometry(0.3, 32), new THREE.MeshBasicMaterial({ map: blobTex, color: 0x000000, transparent: true, depthWrite: false, opacity: 0.55 }));
   blob.rotation.x = -Math.PI / 2; blob.position.y = 0.004;
@@ -1716,13 +1807,14 @@ function buildBot(d) {
     key, def: d, root, body, feet, headPivot, head, armL, armR, eyes, brows, smileM, mouthOpen, blushMat, blob, proxy, dizzy, glasses, bubble, tag, badge,
     id: '', status: 'idle', title: '', home: null, laptop: null, tagOn: true,
     falcon: d.falcon ? buildFalcon() : null,
+    stride, lid: 1, gz: { yaw: 0, p: 0, next: 0 }, ges: null, nextGes: T + 3 + rnd() * 8,
     seed: rnd() * 10, mode: 'idle', mt: 0, level: 1, combo: 0, lastPoke: -9, sq: 1, sqV: 0, talks: [], bub: null,
     lookY: 0, nextLook: 1 + rnd() * 2, nextBlink: 1 + rnd() * 3, blinkUntil: 0, salamDur: 2,
-    restL: d.falcon ? { x: -1.2, z: 0.16 } : { x: 0.05, z: 0.13 }, restR: { x: 0.05, z: -0.13 },
-    cur: { hx: 0, hy: 0, hz: 0, Lx: 0, Ly: 0, Lz: 0.13, Rx: 0, Ry: 0, Rz: -0.13, brow: -0.12, smile: 1, blush: 0.36 },
+    restL: d.falcon ? { x: -0.5, z: 0.1, e: 1.12 } : { x: 0.05, z: 0.13 }, restR: { x: 0.05, z: -0.13 },
+    cur: { hx: 0, hy: 0, hz: 0, Lx: 0, Ly: 0, Lz: 0.13, Rx: 0, Ry: 0, Rz: -0.13, Le: 0.25, Re: 0.25, Li: 0.1, Ri: 0.1, brow: -0.12, smile: 1, blush: 0.36 },
     pose: {},
   };
-  if (d.falcon) { b.cur.Lx = -1.2; b.cur.Lz = 0.16; }
+  if (d.falcon) { b.cur.Lx = -0.5; b.cur.Lz = 0.1; b.cur.Le = 1.12; }
   proxy.userData.bot = b;
   return b;
 }
@@ -2973,6 +3065,7 @@ function computePose(b) {
   P.hx = 0.035 * Math.sin(T * 0.8 + s); P.hy = b.lookY; P.hz = 0.035 * Math.sin(T * 0.53 + s * 1.7);
   P.Lx = b.restL.x + 0.03 * Math.sin(T * 1.1 + s); P.Lz = b.restL.z + 0.02 * Math.sin(T * 0.9 + s); P.Ly = 0;
   P.Rx = b.restR.x + 0.03 * Math.sin(T * 1.05 + s + 1); P.Rz = b.restR.z - 0.02 * Math.sin(T * 0.85 + s); P.Ry = 0;
+  P.Le = (b.restL.e || 0.27) + 0.03 * Math.sin(T * 0.7 + s); P.Re = 0.27 + 0.03 * Math.sin(T * 0.63 + s * 1.3); P.Li = perch ? -0.05 : 0.14; P.Ri = 0.14; P.gy = null; P.gp = 0;
   P.eye = 'open'; P.brow = -0.12; P.smile = 1; P.blush = 0.36; P.finger = false; P.stars = false; P.glassTilt = 0; P.fly = false; P.flap = 0;
   switch (b.mode) {
     case 'la': {
@@ -3043,9 +3136,56 @@ function computePose(b) {
       break;
     default:
       statusPose(b, P);
+      gesture(b, P);
       break;
   }
   return P;
+}
+// The hand goes where a gesture wants it: the shoulder and elbow follow (two bones, the elbow hanging low and out).
+const RQ = new THREE.Quaternion(), RQ2 = new THREE.Quaternion(), RE = new THREE.Euler(), RA = new THREE.Vector3(), RB = new THREE.Vector3(), RC = new THREE.Vector3();
+function reach(side, x, y, z) {
+  RA.set(x - side * 0.163, y - 1.055, z); const d = clamp(RA.length(), 0.09, ARM_U + ARM_F - 0.005); RA.normalize();
+  const e = Math.PI - Math.acos(clamp((ARM_U * ARM_U + ARM_F * ARM_F - d * d) / (2 * ARM_U * ARM_F), -1, 1));
+  RB.set(0, -ARM_U - ARM_F * Math.cos(e), ARM_F * Math.sin(e)).normalize();
+  RQ.setFromUnitVectors(RB, RA); let best = 1e9, bq = 0;
+  for (let i = 0; i < 24; i++) { const a = (i / 24) * Math.PI * 2; RC.set(0, -1, 0).applyQuaternion(RQ2.setFromAxisAngle(RA, a).multiply(RQ)); const c = RC.y * 1.0 - RC.x * side * 0.55 + RC.z * 0.25; if (c < best) { best = c; bq = a; } }
+  RE.setFromQuaternion(RQ2.setFromAxisAngle(RA, bq).multiply(RQ));
+  return { x: RE.x, y: RE.y, z: RE.z, e };
+}
+const GESTURES = {
+  beard: { dur: 4.2, at: (t) => [[-0.012, 1.135 + 0.018 * Math.sin(t * 3.4), 0.15], null] }, // stroking his beard
+  heart: { dur: 2.6, at: () => [[0.045, 0.98, 0.16], null], nod: 0.16 }, // the hand on the heart
+  clasp: { dur: 9, at: (t) => [[-0.012, 0.85, 0.205], [0.012, 0.845, 0.215]] }, // hands folded in front
+  cloth: { dur: 3, at: (t) => [[-0.12, 1.2 + 0.02 * Math.sin(t * 5), 0.09], null], tilt: 0.12 }, // setting the ghutra straight
+  talk: { dur: 5.5, at: (t, s) => [[-0.15 + 0.05 * Math.sin(t * 2.3 + s), 0.93 + 0.05 * Math.sin(t * 3.7), 0.27 + 0.03 * Math.sin(t * 2.9)], [0.16 + 0.04 * Math.sin(t * 2.0 + 1), 0.9 + 0.045 * Math.sin(t * 3.1 + 2), 0.26]], talk: true }, // explaining something
+};
+function gesture(b, P) {
+  const G = b.ges, still = b.status === 'idle' && (!b.wk || b.wk.w < 0.05);
+  if (!still) { b.ges = null; b.nextGes = Math.max(b.nextGes, T + 1.5); return; }
+  if (!G) {
+    if (T < b.nextGes) return;
+    const near = nearestBot(b, 2.6), r = rnd();
+    b.ges = { k: near && r < 0.4 ? 'talk' : r < 0.55 ? 'clasp' : r < 0.75 ? 'beard' : r < 0.88 ? 'cloth' : 'heart', t0: T };
+    if (near && b.ges.k !== 'clasp') { b.lookY = near.yaw; b.nextLook = T + 3; }
+    return;
+  }
+  const D = GESTURES[G.k], t = T - G.t0;
+  if (t > D.dur) { b.ges = null; b.nextGes = T + 3 + rnd() * 9; return; }
+  const k = smooth(0, 0.65, t) * (1 - smooth(D.dur - 0.7, D.dur, t)), [r, l] = D.at(t, b.seed);
+  { const a = reach(-1, ...r); P.Rx = lerp(P.Rx, a.x, k); P.Ry = lerp(P.Ry, a.y, k); P.Rz = lerp(P.Rz, a.z, k); P.Re = lerp(P.Re, a.e, k); P.Ri *= 1 - k; }
+  if (l && !b.def.falcon) { const a = reach(1, ...l); P.Lx = lerp(P.Lx, a.x, k); P.Ly = lerp(P.Ly, a.y, k); P.Lz = lerp(P.Lz, a.z, k); P.Le = lerp(P.Le, a.e, k); P.Li *= 1 - k; }
+  if (D.nod) P.hx += D.nod * k;
+  if (D.tilt) P.hz -= D.tilt * k;
+  if (D.talk) { P.hx += 0.05 * Math.sin(t * 2.7) * k; P.brow += 0.1 * Math.sin(t * 1.9) * k; }
+}
+function nearestBot(b, far) { // the closest other sheikh at this home, and which way he is
+  let best = null; const p = b.root.position;
+  for (const o of b.home ? b.home.bots : []) {
+    if (o === b) continue;
+    const dx = o.root.position.x - p.x, dz = o.root.position.z - p.z, d = Math.hypot(dx, dz);
+    if (d < far && (!best || d < best.d)) { let y = Math.atan2(dx, dz) - b.root.rotation.y; y = Math.atan2(Math.sin(y), Math.cos(y)); if (Math.abs(y) < 1.9) best = { o, d, yaw: clamp(y, -1.05, 1.05) }; }
+  }
+  return best;
 }
 // What the agent behind a bot is doing shows in how it stands, between pokes.
 function statusPose(b, P) {
@@ -3053,17 +3193,20 @@ function statusPose(b, P) {
   switch (b.status) {
     case 'working': { // head down over the gold laptop, typing
       P.hx = 0.2 + 0.02 * Math.sin(T * 1.7 + s); P.hy = 0.06 * Math.sin(T * 0.4 + s);
-      P.Rx = -0.82 + 0.06 * Math.sin(T * 13 + s); P.Rz = -0.2;
-      P.Lx = -0.82 + 0.06 * Math.sin(T * 11.3 + s * 2.1); P.Lz = 0.2;
+      const burst = smooth(-0.5, 0.1, Math.sin(T * 0.7 + s) + 0.6 * Math.sin(T * 1.9 + s * 2)); // typing in bursts, with a pause to read
+      P.Rx = -0.42; P.Rz = -0.1; P.Re = 0.98 + 0.045 * Math.sin(T * 13 + s) * burst; P.Ri = 0.3 + 0.05 * Math.sin(T * 2.3 + s);
+      P.Lx = -0.42; P.Lz = 0.1; P.Le = 0.98 + 0.045 * Math.sin(T * 11.3 + s * 2.1) * burst; P.Li = 0.3 + 0.05 * Math.sin(T * 1.9 + s);
+      P.gp = 0.3 + 0.04 * Math.sin(T * 0.6); P.gy = 0.09 * (1 - 2 * frac(T * 0.45 + s)); // eyes along the lines
       P.brow = 0.05; P.smile = 0.85;
       break;
     }
     case 'waiting': { // looks up at you and, every so often, waves
-      P.hx = -0.08; P.brow = 0.2;
+      P.hx = -0.05; P.brow = -0.2;
       const ph = (T + s * 3) % 7;
       if (ph < 1.6) {
         const hold = smooth(0, 0.2, ph) * (1 - smooth(1.3, 1.6, ph));
         P.Rx = lerp(P.Rx, -0.25, hold); P.Rz = lerp(P.Rz, -2.5 + 0.3 * Math.sin(ph * Math.PI * 2 * 2.2), hold);
+        P.Re = lerp(P.Re, 0.55 + 0.25 * Math.sin(ph * Math.PI * 2 * 2.2), hold);
         if (hold > 0.4) P.eye = 'happy';
       }
       break;
@@ -3095,8 +3238,9 @@ const STEP_CYCLE = 0.56; // metres covered in one full stride (two steps)
 const BUSY_MODES = new Set(['la', 'fall', 'down', 'getup', 'grumpy', 'salam', 'hop']);
 const WV = new THREE.Vector3(), WV2 = new THREE.Vector3();
 const PERSONAL = 0.31, CLEAR = 2 * PERSONAL; // how wide a sheikh is, and the gap two keep between their centres
-function crowdOf(b) { // the others at this home: where each stands (and his laptop table if he has one out), and where he's heading
-  const out = [];
+function crowdOf(b) {
+  const br = b.home.brazier; // the others at this home: where each stands (and his laptop table if he has one out), and where he's heading
+  const out = br ? [{ x: br.position.x, z: br.position.z, r: PERSONAL + 0.3, walking: false, o: null }] : [];
   for (const o of b.home.bots) {
     if (o === b) continue;
     const p = o.root.position, wk = o.wk, walking = !!wk && wk.w > 0.3 && wk.st !== 'rest' && wk.st !== 'pause';
@@ -3106,6 +3250,7 @@ function crowdOf(b) { // the others at this home: where each stands (and his lap
   return out;
 }
 function freeSpot(b, x, z) { // nobody standing there, walking there or about to
+  const br = b.home.brazier; if (br && Math.hypot(br.position.x - x, br.position.z - z) < 0.85) return false;
   for (const o of b.home.bots) {
     if (o === b) continue;
     const p = o.root.position;
@@ -3179,17 +3324,17 @@ function strollUpdate(b, dt, P) {
     const h = b.home; b.root.getWorldPosition(WV); h.plot.getWorldPosition(WV2);
     r.y = 0.018 + (duneHeight(WV.x, WV.z) - WV2.y);
   }
-  if (b.laptop) b.laptop.visible = b.status === 'working' && !away;
+  if (b.laptop) { b.laptop.visible = b.status === 'working' && !away; b.laptop.userData.glow.intensity = 0.16 * homeLamp; }
   const w = W.w;
-  if (w < 0.002) { for (const f of b.feet) { f.position.y = 0; f.position.z = 0.065; f.rotation.x = 0; } return 0; }
+  if (w < 0.002) { b.stride.value.set(0, 0); for (const f of b.feet) { f.position.y = 0; f.position.z = 0.065; f.rotation.x = 0; } return 0; }
   const g = W.ph * Math.PI * 2;
   P.lift += -0.012 * Math.cos(2 * g) * w; // highest as the body passes over the planted foot
   P.lean += 0.05 * w;
   P.spin += 0.05 * Math.sin(g) * w; P.hy -= 0.05 * Math.sin(g) * w; // the hips turn with the stride, the head stays steady
   P.hx += 0.04 * w;
   if (!BUSY_MODES.has(b.mode)) {
-    if (!b.def.falcon) P.Lx = lerp(P.Lx, b.restL.x + 0.38 * Math.cos(g), w);
-    P.Rx = lerp(P.Rx, b.restR.x - 0.38 * Math.cos(g), w); // each arm swings with the opposite leg
+    if (!b.def.falcon) { P.Lx = lerp(P.Lx, 0.06 + 0.34 * Math.cos(g - 0.15), w); P.Le = lerp(P.Le, 0.32 - 0.2 * Math.cos(g - 0.5), w); }
+    P.Rx = lerp(P.Rx, 0.06 - 0.3 * Math.cos(g - 0.15), w); P.Re = lerp(P.Re, 0.32 + 0.2 * Math.cos(g - 0.5), w); // each arm swings with the opposite leg
   }
   const HALF = STEP_CYCLE * 0.6 / 2, duty = 0.6;
   for (let k = 0; k < 2; k++) {
@@ -3197,6 +3342,7 @@ function strollUpdate(b, dt, P) {
     let z, y = 0, rx;
     if (u < duty) { const t = u / duty; z = lerp(HALF, -HALF, t); rx = t < 0.15 ? -0.25 * (1 - t / 0.15) : t > 0.72 ? 0.6 * (t - 0.72) / 0.28 : 0; y = t > 0.72 ? 0.03 * (t - 0.72) / 0.28 : 0; }
     else { const t = (u - duty) / (1 - duty), e = 0.5 - 0.5 * Math.cos(Math.PI * t); z = lerp(-HALF, HALF, e); y = 0.03 + 0.035 * Math.sin(Math.PI * t); rx = lerp(0.6, -0.25, e); }
+    b.stride.value.setComponent(1 - k, Math.max(z, -0.05) * w);
     f.position.z = 0.065 + z * w; f.position.y = (y - P.lift) * w; f.rotation.x = rx * w;
   }
   return -0.03 * Math.cos(g - 0.6 * Math.PI) * w; // sway: the weight goes over the planted foot
@@ -3204,12 +3350,16 @@ function strollUpdate(b, dt, P) {
 function updateBot(b, dt) {
   b.mt += dt;
   advanceMode(b);
-  if (b.mode === 'idle' && T > b.nextLook) { b.lookY = rnd() < 0.4 ? 0 : (rnd() - 0.5) * 0.7; b.nextLook = T + 2 + rnd() * 3; }
+  if (b.mode === 'idle' && T > b.nextLook) { // someone nearby, straight ahead, or something off to one side
+    const o = rnd() < 0.5 ? nearestBot(b, 4) : null;
+    b.lookY = o ? o.yaw : rnd() < 0.4 ? 0 : (rnd() - 0.5) * 0.9; b.nextLook = T + 2 + rnd() * 4;
+  }
   const P = computePose(b), c = b.cur, sway = strollUpdate(b, dt, P);
-  const kH = 1 - Math.exp(-dt * 30), kA = 1 - Math.exp(-dt * 18), kF = 1 - Math.exp(-dt * 20);
+  const busy = BUSY_MODES.has(b.mode), kH = 1 - Math.exp(-dt * (busy ? 30 : 4.5)), kA = 1 - Math.exp(-dt * (busy ? 18 : 9)), kF = 1 - Math.exp(-dt * 20);
   c.hx += (P.hx - c.hx) * kH; c.hy += (P.hy - c.hy) * kH; c.hz += (P.hz - c.hz) * kH;
   c.Lx += (P.Lx - c.Lx) * kA; c.Ly += (P.Ly - c.Ly) * kA; c.Lz += (P.Lz - c.Lz) * kA;
   c.Rx += (P.Rx - c.Rx) * kA; c.Ry += (P.Ry - c.Ry) * kA; c.Rz += (P.Rz - c.Rz) * kA;
+  c.Le += (P.Le - c.Le) * kA; c.Re += (P.Re - c.Re) * kA; c.Li += (P.Li - c.Li) * kA; c.Ri += (P.Ri - c.Ri) * kA;
   c.brow += (P.brow - c.brow) * kF; c.smile += (P.smile - c.smile) * kF; c.blush += (P.blush - c.blush) * kF;
   // jelly squash (the Talking-Tom bit)
   b.sqV += (-260 * (b.sq - 1) - 13 * b.sqV) * dt;
@@ -3221,21 +3371,25 @@ function updateBot(b, dt) {
   b.headPivot.rotation.set(c.hx, c.hy, c.hz);
   b.armL.pivot.rotation.set(c.Lx, c.Ly, c.Lz);
   b.armR.pivot.rotation.set(c.Rx, c.Ry, c.Rz);
+  b.armL.fore.rotation.set(-c.Le, 0, -c.Li); b.armR.fore.rotation.set(-c.Re, 0, c.Ri);
   b.armR.finger.visible = P.finger;
-  if (P.eye === 'open' && T > b.nextBlink) { b.blinkUntil = T + 0.11; b.nextBlink = T + 2 + rnd() * 3.5; }
-  const blink = P.eye === 'open' && T < b.blinkUntil;
-  for (const e of b.eyes) {
-    e.open.visible = P.eye === 'open' || P.eye === 'squint';
-    e.happy.visible = P.eye === 'happy';
-    e.x.visible = P.eye === 'x';
-    e.g.scale.y = blink ? 0.1 : P.eye === 'squint' ? 0.45 : 1;
+  // the eyes lead and the head follows; between, they jump from point to point. The lids close and open over them.
+  if (T > b.gz.next) {
+    if (Math.abs(b.gz.yaw) > 0.1 && T > b.nextBlink - 1.2 && rnd() < 0.5) b.nextBlink = T;
+    b.gz.yaw = (rnd() - 0.5) * (rnd() < 0.3 ? 0.5 : 0.12); b.gz.p = (rnd() - 0.45) * 0.14; b.gz.next = T + 0.4 + rnd() * rnd() * 3;
   }
+  if (T > b.nextBlink) { b.blinkUntil = T + 0.26; b.nextBlink = T + (rnd() < 0.15 ? 0.35 : 2 + rnd() * 4); }
+  const bl = 1 - (b.blinkUntil - T) / 0.26, blink = bl < 1 ? smooth(0, 0.3, bl) * (1 - smooth(0.42, 1, bl)) : 0;
+  const lid = P.eye === 'open' ? 1 : P.eye === 'squint' ? 0.45 : P.eye === 'happy' ? 0.62 : 0; // smiling eyes narrow; knocked out, they shut
+  b.lid += (lid - b.lid) * kF;
+  const look = P.gy !== null ? P.gy : b.mode === 'idle' || !busy ? P.hy - c.hy + b.gz.yaw : 0, pitch = P.gp + (P.gy !== null ? 0 : b.gz.p);
+  for (const e of b.eyes) setEye(e, b.lid * (1 - blink), look, pitch);
   for (const br of b.brows) setBrow(br, br.userData.side * c.brow);
   const open = mouthOpenness(b);
   b.smileM.visible = open < 0.06;
   b.mouthOpen.visible = !b.smileM.visible;
-  b.mouthOpen.scale.set(0.9 + 0.1 * open, 0.3 + 0.7 * open, 1);
-  b.smileM.scale.setScalar(c.smile);
+  b.mouthOpen.scale.set(1.2 + 0.12 * open, 0.4 + 0.85 * open, 1.2);
+  b.smileM.scale.setScalar(c.smile * 1.3);
   b.blushMat.opacity = c.blush * 0.18;
   if (b.glasses) b.glasses.rotation.z += (P.glassTilt - b.glasses.rotation.z) * kF;
   const lie = clamp(-P.lean / 1.48, 0, 1);
@@ -3433,15 +3587,34 @@ function syncHomeBots(h) {
   h.bots.forEach((b, i) => setBotStatus(b, want[i]));
   setHomeTag(h);
 }
+// A brazier in front of the sheikhs: an iron bowl of coals on three legs. After dark its fire lights their faces.
+function buildBrazier() {
+  const g = new THREE.Group(), iron = [], coals = [];
+  iron.push(new THREE.LatheGeometry([[0, 0.24], [0.1, 0.25], [0.18, 0.29], [0.215, 0.36], [0.225, 0.365], [0.19, 0.3], [0.1, 0.262], [0, 0.255]].map(([r, y]) => new THREE.Vector2(r, y)), 36));
+  for (let k = 0; k < 3; k++) { const a = (k / 3) * Math.PI * 2 + 0.4; iron.push(segment(V3(Math.cos(a) * 0.13, 0.27, Math.sin(a) * 0.13), V3(Math.cos(a) * 0.2, 0, Math.sin(a) * 0.2), 0.012, 0.009, 8)); }
+  for (let k = 0; k < 15; k++) { const a = k * 2.4, r = 0.15 * Math.sqrt(k / 15); coals.push(place(new THREE.IcosahedronGeometry(1, 1), Math.cos(a) * r, 0.31 + 0.012 * (k % 3), Math.sin(a) * r, a, a, 0, 0.034, 0.024, 0.03)); }
+  g.add(meshOf(merged(iron.map((x) => { const y = x.index ? x.toNonIndexed() : x; for (const n of Object.keys(y.attributes)) if (n !== 'position' && n !== 'normal') y.deleteAttribute(n); return y; })), HM.char), meshOf(merged(coals), HM.ember, false));
+  for (let k = 0; k < 4; k++) {
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: flameMap, color: new THREE.Color(3.2, 2.3, 1.5), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false }));
+    sp.center.set(0.5, 0.02); sp.position.set((k - 1.5) * 0.055, 0.31, (k % 2 - 0.5) * 0.06);
+    g.add(sp); flames.push({ sp, w: k % 3 ? 0.17 : 0.12, h: k % 3 ? 0.34 : 0.22, ph: k * 2.9 + Math.random() * 9 });
+  }
+  const fire = new THREE.PointLight('#ff8f42', 0, 9, 2); fire.position.set(0, 0.62, 0); fire.visible = false; g.add(fire); homeLights.push({ light: fire, base: 6.5, flicker: true });
+  g.userData.fire = [0, 0.4, 0];
+  return g;
+}
 function layoutHomeBots(h) {
   const n = h.bots.length;
   if (h.carpet) h.carpet.visible = n > 0;
+  if (h.brazier) { h.brazier.visible = n > 0; h.brazier.userData.fire = n > 0 ? [0, 0.4, 0] : null; }
   if (!n) return;
   const perRow = Math.min(n, 4), rows = Math.ceil(n / perRow), gap = 0.95, fz = h.dep / 2 + 1.5;
   if (!h.carpet) { h.carpet = buildCarpet(); h.plot.add(h.carpet); }
   h.carpet.scale.set(Math.max(1.3, perRow * gap + 0.6) / 3.6, 1, (rows * 1.0 + 1.0) / 2.4);
   h.carpet.position.set(0, 0, fz - (rows - 1) * 0.5);
   h.carpet.visible = true;
+  if (!h.brazier) { h.brazier = buildBrazier(); h.plot.add(h.brazier); }
+  h.brazier.position.set(perRow % 2 ? 0.42 : 0, 0, fz + 1.35);
   h.bots.forEach((b, i) => {
     const r = Math.floor(i / perRow), c = i % perRow, inRow = Math.min(perRow, n - r * perRow), off = c - (inRow - 1) / 2;
     const spot = { x: off * gap, z: fz - r * 1.0, ry: -off * 0.08, fz };
@@ -3461,7 +3634,7 @@ function addBot(h, w) {
   b.id = w.id; b.home = h;
   h.plot.add(b.root);
   scene.add(b.dizzy);
-  bots.push(b);
+  bots.push(b); lampsDue = true;
   return b;
 }
 function removeBot(b) {
@@ -3498,6 +3671,7 @@ function buildLaptop() {
   const lid = new THREE.Group(); lid.position.set(0, 0.747, 0.1); lid.rotation.x = 0.28; g.add(lid);
   const shell = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.2, 0.01), M.gold); shell.position.y = 0.1; lid.add(shell);
   const scr = new THREE.Mesh(new THREE.PlaneGeometry(0.27, 0.17), L.screen); scr.position.set(0, 0.102, -0.0056); scr.rotation.y = Math.PI; lid.add(scr);
+  const glow = new THREE.PointLight('#a9cbff', 0, 2.2, 2); glow.position.set(0, 0.86, 0.02); glow.visible = false; g.add(glow); g.userData.glow = glow; // the screen's light on his face and hands
   g.position.set(0, 0, 0.44);
   g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
   return g;
@@ -5234,6 +5408,7 @@ let LIFE = null;
 const pathTmp = { s: 0, q: 0, yaw: 0 }, camL = new THREE.Vector3();
 function updateLife(dt) {
   windGust = clamp(0.45 + 0.35 * sn(T * 0.21, 1.3) + 0.25 * sn(T * 0.9, 4.1) + 0.15 * Math.max(0, sn(T * 0.05, 7.7)), 0, 1.2);
+  if (film && film.wind) windGust = film.wind;
   GUST.value = windGust;
   updateDust(dt);
   if (dust && dust.devil) updateDevil(dust.devil, dt);
@@ -5598,12 +5773,42 @@ const FILM_ASPECT = 2.39, FILM_FPS = 24;
 let film = null, filmPass = null, filmCv = null, sceneDepth = null;
 const FILM_LENS = { // HDR, straight after the scene and its ambient occlusion: blur by distance from the focus, and the sun's shafts
   uniforms: { tDiffuse: { value: null }, tDepth: { value: null }, uNear: { value: 0.15 }, uFar: { value: 9000 }, uFocus: { value: 10 }, uCoc: { value: 0 },
-    uAspect: { value: 1 }, uSun: { value: new THREE.Vector2() }, uRays: { value: 0 }, uRayCol: { value: new THREE.Color() }, uPx: { value: 1 / 800 } },
+    uAspect: { value: 1 }, uSun: { value: new THREE.Vector2() }, uRays: { value: 0 }, uRayCol: { value: new THREE.Color() }, uPx: { value: 1 / 800 },
+    uStorm: { value: 0 }, uSW: { value: new THREE.Vector3() }, uSH: { value: new THREE.Vector2() }, uT: { value: 0 }, uLit: { value: new THREE.Color() }, uDark: { value: new THREE.Color() }, uSunW: { value: new THREE.Vector3() }, uIP: { value: new THREE.Matrix4() }, uCW: { value: new THREE.Matrix4() } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
   fragmentShader: `uniform sampler2D tDiffuse, tDepth; uniform float uNear, uFar, uFocus, uCoc, uAspect, uRays, uPx; uniform vec2 uSun; uniform vec3 uRayCol; varying vec2 vUv;
+    uniform float uStorm, uT; uniform vec3 uSW, uLit, uDark, uSunW; uniform vec2 uSH; uniform mat4 uIP, uCW;
     float dist(vec2 p){ float d = texture2D(tDepth, p).x; return uNear * uFar / (uFar - d * (uFar - uNear)); }
     float coc(float z){ return clamp(abs(1.0 - uFocus / z) * uCoc, 0.0, 0.016); } // blur radius, in frame heights
     float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+    float h3(vec3 p){ p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
+    float n3(vec3 x){ vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+      return mix(mix(mix(h3(i), h3(i + vec3(1,0,0)), f.x), mix(h3(i + vec3(0,1,0)), h3(i + vec3(1,1,0)), f.x), f.y), mix(mix(h3(i + vec3(0,0,1)), h3(i + vec3(1,0,1)), f.x), mix(h3(i + vec3(0,1,1)), h3(i + vec3(1,1,1)), f.x), f.y), f.z); }
+    float gN;
+    float dust(vec3 p){ // the wall of a sandstorm: a rolling front (uSW: the way it moves, and how far it has come) and a billowing top
+      float d = uSW.z - dot(p.xz, uSW.xy), h = (p.y - uSH.x) / uSH.y;
+      if (d < -70.0 || h > 1.6) return 0.0;
+      vec3 q = vec3(p.x - uSW.x * uSW.z * 0.85, p.y * 1.25 - uT * 9.0, p.z - uSW.y * uSW.z * 0.85) * 0.0125;
+      float n = 0.53 * n3(q) + 0.27 * n3(q * 2.1 + 3.7) + 0.13 * n3(q * 4.3 + 1.3) + 0.07 * n3(q * 9.1); gN = n;
+      return smoothstep(0.0, 9.0, d + (n - 0.5) * 120.0 - max(h, 0.0) * 22.0) * smoothstep(0.0, 0.2, 1.0 + (n - 0.5) * 1.5 - h);
+    }
+    vec3 storm(vec3 c){
+      vec4 v = uIP * vec4(vUv * 2.0 - 1.0, 1.0, 1.0); vec3 e = normalize(v.xyz / v.w), rd = normalize(mat3(uCW) * e), ro = uCW[3].xyz;
+      float tm = min(dist(vUv) / -e.z, 1100.0), d0 = uSW.z - dot(ro.xz, uSW.xy), k = dot(rd.xz, uSW.xy), t = 0.0;
+      if (d0 < -70.0) { if (k >= -1e-3) return c; t = (d0 + 70.0) / k; }
+      if (t >= tm) return c;
+      float st = min(tm - t, 330.0) / 34.0, tr = 1.0; vec3 acc = vec3(0.0); t += st * hash(vUv * 713.0 + fract(uT));
+      for (int i = 0; i < 34; i++) {
+        vec3 p = ro + rd * t; gN = 0.5; float a = dust(p), na = gN;
+        if (a > 0.004) {
+          dust(p + uSunW * 17.0); float h = clamp((p.y - uSH.x) / uSH.y, 0.0, 1.0), o = 1.0 - exp(-a * st * 0.055);
+          acc += tr * o * mix(uDark, uLit, clamp(0.24 + (na - gN) * 3.4 + h * 0.2, 0.0, 1.0)) * (0.5 + 0.5 * h);
+          tr *= 1.0 - o; if (tr < 0.01) break;
+        }
+        t += st;
+      }
+      return c * tr + acc;
+    }
     void main(){
       vec3 c = min(texture2D(tDiffuse, vUv).rgb, vec3(40.0));
       if (uCoc > 0.0) { // a disc of samples; sharp things in front keep their edges, blurred ones spill over what's behind
@@ -5627,6 +5832,7 @@ const FILM_LENS = { // HDR, straight after the scene and its ambient occlusion: 
         vec2 e = (vUv - uSun) * vec2(uAspect, 1.0);
         c += uRayCol * uRays * (s / tw) * exp(-length(e) * 1.1);
       }
+      if (uStorm > 0.5) c = storm(c);
       gl_FragColor = vec4(c, 1.0);
     }`,
 };
@@ -5652,6 +5858,7 @@ class FilmPass extends Pass { // draws to a target of its own: it reads the scen
 const FILM_LOOKS = {
   dawn: [[0.9, 0.97, 1.14], [1.1, 0.99, 0.86], 0.95, 0.22, 1], day: [[0.93, 1.0, 1.06], [1.05, 1.01, 0.92], 0.84, 0.3, 0.92],
   gold: [[0.84, 0.97, 1.12], [1.12, 0.99, 0.82], 1.0, 0.3, 1], dusk: [[0.8, 0.95, 1.2], [1.16, 0.98, 0.78], 0.88, 0.16, 1.9], night: [[0.84, 0.97, 1.16], [1.03, 1.0, 0.95], 0.88, 0.16, 1.2],
+  ember: [[0.74, 0.93, 1.3], [1.14, 0.99, 0.8], 0.95, 0.2, 1.9], storm: [[0.98, 0.98, 0.98], [1.08, 1.0, 0.86], 0.9, 0.24, 0.95],
 };
 function hourFor(elD, evening) { // when the sun stands at a height, before or after noon
   let a = evening ? SOLAR_NOON : SOLAR_NOON - 11.5, b = evening ? SOLAR_NOON + 11.5 : SOLAR_NOON;
@@ -5688,6 +5895,85 @@ const FILM_SHOTS = {
     return { dur: 11, hour: [h - 0.03, h + 0.07], look: 'dawn', coc: 0.002, rays: 1, sway: 0.15, box: 90, at: (u) => {
       const y = y0 + lerp(3, 15, easeInOut(u)), p = camV(best.s, y, best.q);
       return { p, l: p.clone().addScaledVector(f, 200).setY(y + lerp(26, 0, easeInOut(u))), f: camV(cs, 1, cq), w: 46 };
+    } };
+  },
+  falcon() { // on the falcon's tail as he comes down over the tents
+    if (!homes.length) return null;
+    const h = hourFor(13, false), sun = sunSide(h), V = VILLAGE, cs = (V.s0 + V.s1) / 2, cq = (V.q0 + V.q1) / 2; let best = null;
+    for (let i = 0; i < 24; i++) { // the lowest way in, with the light from ahead or the side
+      const a = i * 0.262, e = camV(Math.sin(a), 0, Math.cos(a)); let c = e.dot(sun) * -4;
+      for (let r = -110; r <= 90; r += 10) c += Math.max(groundAt(cs + e.x * r, cq + e.z * r) - 6, 0) * (r > 0 ? 0.5 : 1) + (r > 20 ? 0.1 * groundAt(cs + e.x * r, cq + e.z * r) : 0);
+      if (!best || c < best.c) best = { c, e };
+    }
+    const F = flightFalcon(), e = best.e, sd = camV(e.z, 0, -e.x), P = (u, out) => { // down out of the sky, across the camp, and up again
+      const r = lerp(-92, 34, u), w = 9 * Math.sin(u * 5.2 + 0.4); out.set(cs + e.x * r + sd.x * w, 0, cq + e.z * r + sd.z * w);
+      out.y = lerp(30, 9.5, smooth(0, 0.72, u)) + 7 * smooth(0.72, 1.1, u); return out;
+    }, prof = [];
+    for (let i = 0; i <= 24; i++) { const p = P(i / 20 - 0.1, new THREE.Vector3()); prof.push(smoothGround(p.x, p.z, 9)); } // the ground under his way, smoothed so he doesn't bob over it
+    for (let k = 0; k < 6; k++) for (let i = 1; i < 24; i++) prof[i] = Math.max(prof[i] * 0.6, (prof[i - 1] + prof[i] * 2 + prof[i + 1]) / 4);
+    const at = (u, out) => { P(u, out); const f = clamp((u + 0.1) * 20, 0, 23.99), i = Math.floor(f); out.y += lerp(prof[i], prof[i + 1], f - i); return out; };
+    const p = new THREE.Vector3(), p1 = new THREE.Vector3(), c0 = new THREE.Vector3(), d = new THREE.Vector3(); let roll = 0;
+    campGroup.add(F.g); F.g.visible = true;
+    return { dur: 8, hour: [h, h + 0.02], look: 'gold', coc: 0.0035, rays: 0.6, sway: 0.5, box: 60, wind: 0, end: () => F.g.removeFromParent(), at: (u, t) => {
+      at(u, p); at(u + 0.012, p1); d.subVectors(p1, p).normalize();
+      const y0 = Math.atan2(d.x, d.z); at(u + 0.05, p1); let turn = Math.atan2(p1.x - p.x, p1.z - p.z) - y0; turn = Math.atan2(Math.sin(turn), Math.cos(turn));
+      roll = lerp(roll, clamp(-turn * 3.2, -0.6, 0.6), 0.08);
+      F.g.position.copy(p); F.g.rotation.set(-Math.asin(d.y) * 0.8, y0, roll, 'YXZ'); flapFalcon(F, t);
+      at(u - 0.0125 - 0.004 * Math.sin(t * 0.7), c0); c0.y += 0.42 + 0.1 * Math.sin(t * 0.9); c0.addScaledVector(sd, 0.35 * Math.cos(t * 0.5));
+      return { p: c0.clone(), l: p.clone().add(camV(d.x * 9, d.y * 4.5 - 1.1, d.z * 9)), f: p.clone(), w: 62 };
+    } };
+  },
+  storm() { // a wall of sand rolls down on the camp, and over the camera
+    if (!homes.length) return null;
+    const h = hourFor(17, true), sun = sunSide(h), V = VILLAGE, cs = (V.s0 + V.s1) / 2, cq = (V.q0 + V.q1) / 2, R = Math.max(V.s1 - V.s0, V.q1 - V.q0) / 2; let best = null;
+    for (let i = 0; i < 32; i++) { // it comes from where the view is longest
+      const a = i * 0.19635, e = camV(Math.sin(a), 0, Math.cos(a)), s = cs - e.x * (R + 26), q = cq - e.z * (R + 26); let c = e.dot(sun) * 1.6;
+      if (rockAt(s, q) > 0.05 || nearTrack(s, q, 1) || wet(s, q) || plotDist(s, q) < 4) c += 6;
+      const g = groundAt(s, q) + 6; for (let r = 40; r < 620; r *= 1.25) c += Math.max(Math.atan2(groundAt(cs + e.x * r, cq + e.z * r) - g, r + R + 26) / D2R, 0) * 0.35;
+      for (let r = 6; r < R + 20; r += 6) c += Math.max(groundAt(s + e.x * r, q + e.z * r) - g + 3, 0);
+      if (!best || c < best.c) best = { c, e, s, q };
+    }
+    const { e, s, q } = best, y0 = smoothGround(s, q, 6), o = campToWorld(0, 0, 0), w = campToWorld(-e.x, 0, -e.z).sub(o).setY(0).normalize(), C = campToWorld(cs, 0, cq), c0 = C.x * w.x + C.z * w.z;
+    return { dur: 11, hour: [h, h + 0.02], look: 'storm', coc: 0.002, rays: 0, sway: 0.9, box: 60, at: (u, t) => {
+      const far = lerp(470, -(R + 75), Math.pow(clamp(t / 10.2, 0, 1), 0.82)), p = camV(s, y0 + lerp(5, 7.5, u), q);
+      return { p, l: p.clone().addScaledVector(e, 200).add(camV(0, lerp(22, 14, u), 0)), f: camV(cs, 1, cq), w: 62,
+        wind: lerp(0.5, 1.9, smooth(350, 20, far)), storm: { x: w.x, z: w.z, front: c0 - far, y: groundAt(cs, cq) - 4, h: 105 } };
+    } };
+  },
+  ridge() { // the caravan crossing a crest, small and black against the sunset
+    const train = LIFE ? LIFE.quads.filter((a) => a.path && a.kind === 'camel' && a.mode === 'walk') : []; if (train.length < 2) return null;
+    const V = VILLAGE, cs = (V.s0 + V.s1) / 2, cq = (V.q0 + V.q1) / 2, sun = sunSide(hourFor(5, true)), as = Math.atan2(sun.x, sun.z);
+    const sky = (s, q, eye, a, out) => { // the skyline that way: where, how far, how high
+      let top = -9; const sx = Math.sin(a), sz = Math.cos(a); out.d = 0;
+      for (let d = 14; d < 900; d *= d < 220 ? 1.045 : 1.12) { const e = Math.atan2(groundAt(s + sx * d, q + sz * d) - eye, d); if (e > top) { top = e; out.d = d; } }
+      out.e = top; out.s = s + sx * out.d; out.q = q + sz * out.d; return out;
+    };
+    let best = null;
+    for (let r = 10; r < 190; r += 20) for (let i = 0; i < 18; i++) {
+      const b = i * 0.349 + r, s = cs + Math.sin(b) * r, q = cq + Math.cos(b) * r;
+      if (plotDist(s, q) < 3 || nearTrack(s, q, 1) || wet(s, q) || rockAt(s, q) > 0.05) continue;
+      const eye = groundAt(s, q) + 1.5;
+      for (const off of [0, 0.22, -0.22, 0.45, -0.45, 0.7, -0.7]) {
+        const m = sky(s, q, eye, as + off, {}); if (m.d < 52 || m.d > 185 || m.e < 1.2 * D2R || m.e > 15 * D2R) continue;
+        const half = 21 / m.d, pts = []; let c = Math.abs(off) * 3 + Math.abs(m.d - 95) * 0.015 + Math.abs(m.e / D2R - 5) * 0.12, ok = true, last = null;
+        for (let k = -7; k <= 7 && ok; k++) {
+          const p = sky(s, q, eye, as + off + (k / 7) * half * 1.35, {}); ok = p.d > 40 && p.d < 230 && plotDist(p.s, p.q) > 2 && !nearTrack(p.s, p.q, 2) && !wet(p.s, p.q) && rockAt(p.s, p.q) < 0.3;
+          if (last) { const dd = Math.abs(p.d - last.d); ok = ok && dd < 16; c += dd * 0.1 + Math.abs(p.e - last.e) * 25; }
+          last = p; pts.push([p.s, p.q]);
+        }
+        if (ok && (!best || c < best.c)) best = { c, s, q, m, pts, a: as + off };
+      }
+    }
+    if (!best) return null;
+    let { pts } = best; const { s, q, m, a } = best, keep = train.map((x) => [x, x.path, x.u, x.speed]);
+    for (let k = 0; k < 3; k++) pts = pts.map((p, i) => (i && i < pts.length - 1 ? [(pts[i - 1][0] + p[0] * 2 + pts[i + 1][0]) / 4, (pts[i - 1][1] + p[1] * 2 + pts[i + 1][1]) / 4] : p));
+    const n = pts.length, ex = (p, o) => [p[0] * 6 - o[0] * 5, p[1] * 6 - o[1] * 5], back = Math.sin(a) * 60, bq = Math.cos(a) * 60; // out past both ends, and round behind to close the loop
+    const E0 = ex(pts[0], pts[1]), E1 = ex(pts[n - 1], pts[n - 2]), path = pathOfPts([E0, ...pts, E1, [E1[0] + back, E1[1] + bq], [E0[0] + back, E0[1] + bq]]);
+    const lead = path.len[Math.round(n * 0.62)] ; train.forEach((x, j) => { x.path = path; x.u = lead - j * 4.4; x.speed = 1.05; pathAt(path, x.u, x); });
+    const h = hourFor(clamp(m.e / D2R + 2.1, 2, 14), true), eye = groundAt(s, q) + 1.5, side = camV(Math.cos(a), 0, -Math.sin(a)), gy = groundAt(m.s, m.q), w = clamp((2 * Math.atan(18 / m.d)) / D2R, 10, 38);
+    return { dur: 8.5, hour: [h, h + 0.015], look: 'gold', coc: 0.002, rays: 1.1, sway: 0.12, box: 45, end: () => { for (const [x, p, u, v] of keep) { x.path = p; x.u = u; x.speed = v; pathAt(p, u, x); } }, at: (u) => {
+      const p = camV(s, eye, q).addScaledVector(side, lerp(-1.5, 1.5, u));
+      return { p, l: camV(m.s, gy + m.d * Math.tan(w * 0.075 * D2R), m.q), f: camV(m.s, gy + 1, m.q), w };
     } };
   },
   glide() { // knee-high over the sand toward the homes
@@ -5753,6 +6039,7 @@ const FILM_SHOTS = {
     let h = hourFor(7, true); const sun = sunSide(h), V = VILLAGE, cs = (V.s0 + V.s1) / 2, cq = (V.q0 + V.q1) / 2; let T0 = null, D = 34, H = 9;
     if (PL.build === buildRum && rumArch) { T0 = camV(rumArch.s, groundAt(rumArch.s, rumArch.q) + 8, rumArch.q); D = 42; }
     else {
+      if (film && film.done.has('ridge')) return null; // the caravan has already crossed this place's best crest
       let b = null;
       for (let r = 45; r < 190; r += 9) for (let i = 0; i < 40; i++) {
         const a = i * 0.157, s = cs + Math.sin(a) * r, q = cq + Math.cos(a) * r; if (nearTrack(s, q, 12) || wet(s, q) || plotDist(s, q) < 12) continue;
@@ -5818,6 +6105,24 @@ const FILM_SHOTS = {
       return { p: camV(s, smoothGround(s, q, 1.5) + lerp(0.7, 1.5, u), q), l: camV(t.cx, t.y + t.top * 0.4, t.cz), f: camV(t.cx + Math.sin(t.rot) * 3, t.y + 0.8, t.cz + Math.cos(t.rot) * 3), w: 48 };
     } };
   },
+  fire() { // night, close: the fire on their faces against the blue dark
+    let best = null;
+    for (const h of homes) if (h.brazier && h.brazier.visible) for (const b of h.bots) {
+      if (isDown(b)) continue;
+      const hp = campGroup.worldToLocal(b.head.getWorldPosition(new THREE.Vector3())), f = campGroup.worldToLocal(h.brazier.getWorldPosition(new THREE.Vector3())), y = Math.atan2(f.x - hp.x, f.z - hp.z);
+      for (const off of [0.55, -0.55, 0.85, -0.85, 0.3, -0.3]) {
+        const p = hp.clone().add(camV(Math.sin(y + off) * 3, -0.25, Math.cos(y + off) * 3)), c = Math.hypot(f.x - hp.x, f.z - hp.z) + Math.abs(off) * 0.2 + (b.def.glasses ? 0.4 : 0) + (sightClear(p, hp, 0.45) ? 0 : 10);
+        if (!best || c < best.c) best = { c, b, off, y, hp };
+      }
+    }
+    if (!best) return null;
+    const h = hourFor(-10, true), { b, off, y } = best, hp = best.hp.clone(), v = new THREE.Vector3();
+    return { dur: 8, hour: [h, h + 0.02], look: 'ember', coc: 0.028, rays: 0, sway: 0.6, box: 6, at: (u, t, dt) => {
+      campGroup.worldToLocal(b.head.getWorldPosition(v)); hp.lerp(v, Math.min(1, dt * 2.5));
+      const a = y + off + lerp(-0.12, 0.12, u), r = lerp(3.1, 2.2, easeInOut(u)), side = camV(Math.cos(a), 0, -Math.sin(a));
+      return { p: hp.clone().add(camV(Math.sin(a) * r, -0.22, Math.cos(a) * r)), l: hp.clone().addScaledVector(side, -Math.sign(off) * 0.2).add(camV(0, -0.14, 0)), f: hp, w: 34 };
+    } };
+  },
   moon() { // the long lens on the moon; the film ends here
     const v = moonriseShot(); if (!v) return null;
     const p = campGroup.worldToLocal(v.pos.clone()), l = campGroup.worldToLocal(v.tgt.clone()), D = p.distanceTo(l);
@@ -5831,7 +6136,57 @@ const FILM_SHOTS = {
     return { dur: 11, hour: [v.time - 0.03, v.time + 0.05], look: 'night', coc: 0, rays: 0, sway: 0.06, box: 60, at: (u) => ({ p, l: l.clone().add(camV(0, D * Math.tan(lerp(0.3, 1.5, easeInOut(u)) * D2R), 0)), f: l, w: 13 }) };
   },
 };
-const FILM_CUT = ['dawn', 'glide', 'caravan', 'race', 'vista', 'home', 'sheikh', 'dusk', 'moon'];
+const FILM_CUT = ['dawn', 'falcon', 'glide', 'caravan', 'race', 'storm', 'ridge', 'vista', 'home', 'sheikh', 'dusk', 'fire', 'moon'];
+
+// ---- the falcon the camera follows: a saker with real flight feathers, drawn once and cut out
+let filmFalcon = null;
+function flightFalcon() {
+  if (filmFalcon) return filmFalcon;
+  const feather = (x, x0, y0, a, len, wd, base, bars) => { // one feather, from its root outward
+    x.save(); x.translate(x0, y0); x.rotate(a);
+    x.beginPath(); x.moveTo(0, -wd * 0.35); x.bezierCurveTo(len * 0.3, -wd * 0.62, len * 0.85, -wd * 0.55, len, 0); x.bezierCurveTo(len * 0.85, wd * 0.6, len * 0.3, wd * 0.6, 0, wd * 0.35); x.closePath();
+    x.fillStyle = base; x.fill(); x.save(); x.clip();
+    x.fillStyle = 'rgba(222,190,146,.5)'; for (let i = 0; i < bars; i++) { x.beginPath(); x.ellipse(len * (0.2 + (0.72 * i) / bars), wd * 0.32, len * 0.022, wd * 0.36, 0.2, 0, 7); x.fill(); }
+    x.restore(); x.strokeStyle = 'rgba(238,214,178,.55)'; x.lineWidth = 1.6; x.stroke();
+    x.strokeStyle = 'rgba(30,18,8,.6)'; x.lineWidth = 1.4; x.beginPath(); x.moveTo(0, 0); x.lineTo(len * 0.97, 0); x.stroke(); x.restore();
+  };
+  const cut = (w, h, f) => { const t = canvasTex(w, h, f); return mat({ map: t, alphaTest: 0.45, side: THREE.DoubleSide, roughness: 0.82, sheen: 0.3, sheenColor: '#d8b890', sheenRoughness: 0.6 }); };
+  const wingM = cut(1024, 512, (x, w, h) => { // root at the left, tip at the right, leading edge at the top
+    x.clearRect(0, 0, w, h);
+    for (let i = 0; i < 12; i++) feather(x, 30 + i * 36, 170 - i * 3, 1.5 - i * 0.035, 265 - i * 5, 62, i % 2 ? '#5d432b' : '#664a30', 6); // secondaries
+    for (let i = 0; i < 10; i++) feather(x, 455 + i * 9, 150 - i * 6, 1.05 - i * 0.108, 330 + i * 20, 54 - i * 1.5, i % 2 ? '#3f2d1d' : '#463322', 7); // primaries, fanning to the tip
+    for (let r = 0; r < 5; r++) for (let i = 0; i < 24 - r * 2; i++) feather(x, 14 + i * 22 + (r % 2) * 11, 190 - r * 27 - i * 1.6, 1.25, 66 - r * 6, 36 - r * 3, r % 2 ? '#7a5a3a' : '#6d4f33', 1); // coverts
+    x.fillStyle = '#80603f'; x.beginPath(); x.moveTo(0, 96); x.quadraticCurveTo(260, 40, 500, 74); x.quadraticCurveTo(570, 92, 590, 116); x.quadraticCurveTo(300, 84, 0, 134); x.fill();
+  });
+  const tailM = cut(256, 512, (x, w, h) => { x.clearRect(0, 0, w, h); for (const i of [-4, 4, -3, 3, -2, 2, -1, 1, 0]) feather(x, w / 2 + i * 7, 12, Math.PI / 2 - i * 0.075, 470 - Math.abs(i) * 14, 58, i % 2 ? '#6b4d30' : '#775637', 9); });
+  const backM = mat({ map: canvasTex(256, 256, (x, w, h) => { x.fillStyle = '#73533a'; x.fillRect(0, 0, w, h); for (let j = 0; j < 14; j++) for (let i = 0; i < 14; i++) feather(x, i * 19 + (j % 2) * 9, 256 - j * 19, -Math.PI / 2, -24, 18, j % 2 ? '#6a4b32' : '#7d5c40', 0); }), roughness: 0.85, sheen: 0.3, sheenColor: '#d8b890', sheenRoughness: 0.6 });
+  const buff = mat({ color: '#dcc6a2', roughness: 0.85 }), dark = mat({ color: '#2a1c12', roughness: 0.4 }), g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.LatheGeometry([[0, -0.2], [0.018, -0.19], [0.036, -0.13], [0.053, -0.03], [0.058, 0.04], [0.05, 0.1], [0.036, 0.135], [0.03, 0.15], [0, 0.155]].map(([r, y]) => new THREE.Vector2(r, y)), 28).rotateX(Math.PI / 2), backM); body.scale.y = 0.86; g.add(body);
+  g.add(ball(buff, 0.05, 0.036, 0.13, 0, -0.016, 0.0));
+  const head = new THREE.Group(); head.position.set(0, 0.012, 0.165); g.add(head);
+  head.add(ball(buff, 0.031, 0.03, 0.036), ball(backM, 0.03, 0.02, 0.034, 0, 0.013, -0.004));
+  for (const sx of [-1, 1]) head.add(ball(dark, 0.0065, 0.0065, 0.0065, sx * 0.026, 0.004, 0.014), ball(dark, 0.004, 0.014, 0.007, sx * 0.027, -0.013, 0.012));
+  { const bk = new THREE.Mesh(new THREE.ConeGeometry(0.0095, 0.03, 10), dark); bk.rotation.x = Math.PI / 2 + 0.55; bk.position.set(0, -0.007, 0.042); head.add(bk); }
+  const tail = new THREE.Mesh(new THREE.PlaneGeometry(0.1, 0.2, 4, 4).rotateX(-Math.PI / 2).rotateY(Math.PI).translate(0, 0.002, -0.25), tailM); g.add(tail);
+  { const p = tail.geometry.attributes.position, uv = tail.geometry.attributes.uv; for (let i = 0; i < p.count; i++) { const z = p.getZ(i); uv.setY(i, clamp((z + 0.35) / 0.2, 0, 1)); p.setX(i, p.getX(i) * lerp(1.5, 0.75, clamp((z + 0.35) / 0.2, 0, 1))); } }
+  const wings = [], IN = 0.2, OUT = 0.27;
+  for (const sx of [-1, 1]) {
+    const inner = new THREE.Group(), outer = new THREE.Group(); inner.position.set(sx * 0.035, 0.018, 0.05); outer.position.set(sx * IN, 0, 0); inner.add(outer); g.add(inner);
+    const part = (len, u0, u1) => {
+      const w = new THREE.PlaneGeometry(len, 0.22, 10, 6), p = w.attributes.position, uv = w.attributes.uv;
+      for (let i = 0; i < p.count; i++) { const f = p.getX(i) / len + 0.5, c = p.getY(i) / 0.22 + 0.5; uv.setXY(i, lerp(u0, u1, f), c); p.setXYZ(i, sx * f * len, 0.012 * Math.sin(c * Math.PI) , (c - 1) * 0.22 + 0.05); }
+      w.computeVertexNormals(); return new THREE.Mesh(w, wingM);
+    };
+    inner.add(part(IN, 0, IN / (IN + OUT))); outer.add(part(OUT, IN / (IN + OUT), 1)); wings.push({ inner, outer, sx });
+  }
+  g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  return (filmFalcon = { g, head, wings, tail });
+}
+function flapFalcon(F, t) { // a few strong beats, then a long glide
+  const beat = smooth(-0.15, 0.3, Math.sin(t * 1.25 + 0.9)), ph = t * 15, a = beat * Math.sin(ph) * 0.62 + (1 - beat) * 0.1, b = beat * Math.sin(ph - 0.9) * 0.55 - (1 - beat) * 0.05 + 0.04 * sn(t * 3, 1.1);
+  for (const w of F.wings) { w.inner.rotation.set(0, -w.sx * 0.12, w.sx * a); w.outer.rotation.set(0, w.sx * lerp(0.42, 0.2, beat), w.sx * b); }
+  F.tail.rotation.z = 0.12 * sn(t * 1.1, 6.2); F.head.rotation.y = 0.3 * sn(t * 0.6, 2.4); F.head.rotation.x = 0.12;
+}
 
 function filmSize(on) { // the lens needs the scene's depth, which the everyday picture does without
   composer.reset(new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4, ...(on ? { depthTexture: new THREE.DepthTexture(4, 4) } : {}) }));
@@ -5843,7 +6198,7 @@ function filmSize(on) { // the lens needs the scene's depth, which the everyday 
 const viewW = () => (film && film.size ? film.size[0] : innerWidth), viewH = () => (film && film.size ? film.size[1] : innerHeight);
 function startFilm(opts = {}) {
   if (film || placeBusy || !homes.length) return false;
-  film = { names: opts.only || FILM_CUT, i: -1, t: 0, all: 0, shot: null, size: opts.size || null, over: false, onEnd: opts.onEnd || null,
+  film = { names: opts.only || FILM_CUT, i: -1, t: 0, all: 0, shot: null, done: new Set(), wind: 0, size: opts.size || null, over: false, onEnd: opts.onEnd || null,
     keep: { pos: camera.position.clone(), tgt: controls.target.clone(), fov: camera.fov, h: timeTween ? ((timeTween.to % 24) + 24) % 24 : timeH, rs: renderScale } };
   if (camTween) { film.keep.pos = camTween.p1; film.keep.tgt = camTween.t1; film.keep.fov = camTween.f1; controls.maxPolarAngle = camTween.polar; }
   camTween = null; timeTween = null; cycling = false; updateCycleBtn();
@@ -5855,6 +6210,7 @@ function startFilm(opts = {}) {
   return !!film;
 }
 function nextShot() {
+  if (film.shot) { film.done.add(film.name); if (film.shot.end) film.shot.end(); film.shot = null; }
   while (++film.i < film.names.length) {
     const h = timeH; let s = null;
     try { s = FILM_SHOTS[film.names[film.i]](); } catch (e) { console.warn('film: skipped', film.names[film.i], e); }
@@ -5869,6 +6225,7 @@ function nextShot() {
 function endFilm(done) {
   if (!film) return;
   const f = film; film = null;
+  if (f.shot && f.shot.end) f.shot.end();
   document.body.classList.remove('film');
   if (filmCv) filmCv.getContext('2d').clearRect(0, 0, filmCv.width, filmCv.height);
   camera.up.set(0, 1, 0); camera.aspect = innerWidth / innerHeight; camera.fov = f.keep.fov; camera.updateProjectionMatrix();
@@ -5901,6 +6258,14 @@ function filmFrame(dt) { // the camera, the lens and the grade for this frame; f
   sun.project(camera); L.uSun.value.set(sun.x * 0.5 + 0.5, sun.y * 0.5 + 0.5);
   const off = Math.max(Math.abs(sun.x), Math.abs(sun.y));
   L.uRays.value = S.rays * smooth(0.1, 0.4, front) * smooth(2.2, 1.0, off) * smooth(-2, 1, sunDir.y / D2R) * 0.55;
+  L.uStorm.value = c.storm ? 1 : 0; film.wind = c.wind || 0;
+  if (c.storm) {
+    const o = c.storm; L.uSW.value.set(o.x, o.z, o.front); L.uSH.value.set(o.y, o.h); L.uT.value = film.all;
+    L.uIP.value.copy(camera.projectionMatrixInverse); L.uCW.value.copy(camera.matrixWorld); L.uSunW.value.copy(U.uKeyDir.value);
+    const sk = U.uHorizon.value; // lit like the sand it is made of
+    L.uLit.value.copy(U.uSandB.value).multiply(U.uKeyCol.value).multiply(tmpC.setRGB(0.25, 0.215, 0.18)).add(tmpC.copy(sk).multiplyScalar(0.16));
+    L.uDark.value.copy(U.uSandA.value).multiply(tmpC.copy(U.uKeyCol.value).multiplyScalar(0.05).add(sk)).multiplyScalar(0.42);
+  }
   L.uRayCol.value.copy(U.uSunGlow.value).lerp(tmpC.set('#ffe2b0'), 0.5);
   const G = grade.uniforms, K = FILM_LOOKS[S.look];
   G.uFilm.value = 1; G.uLo.value.set(...K[0]); G.uHi.value.set(...K[1]); G.uSat.value = K[2]; G.uCon.value = K[3]; G.uExp.value = K[4];
@@ -6015,7 +6380,7 @@ function mp4Parts(chunks, avcC, w, h, fps) {
 
 // The point lights stay in the scene as holders of position, colour and flicker, hidden from three.js
 // itself; their light reaches the materials through uLampPos/uLampCol (LAMP_GLSL).
-let LAMPS = [];
+let LAMPS = [], lampsDue = false;
 const DV = new THREE.Vector3();
 function collectLamps() {
   const L = [];
@@ -6025,7 +6390,7 @@ function collectLamps() {
 function updateLamps() {
   camera.updateMatrixWorld();
   const P = U.uLampPos.value, C = U.uLampCol.value;
-  const lit = LAMPS.filter((L) => L.parent && L.intensity > 0.001);
+  const lit = LAMPS.filter((L) => L.parent && L.parent.visible && L.intensity > 0.001);
   if (lit.length > 8) lit.sort((a, b) => a.getWorldPosition(DV).distanceToSquared(camera.position) - b.getWorldPosition(tmpV).distanceToSquared(camera.position));
   let n = 0;
   for (; n < Math.min(8, lit.length); n++) {
@@ -6121,7 +6486,7 @@ function frame(now, viaTimer) {
   sky.position.copy(camera.position);
   stars.position.copy(camera.position);
   frameNo++;
-  if (frameNo % 120 === 0) { collectLamps(); collectDetail(); }
+  if (frameNo % 120 === 0 || lampsDue) { lampsDue = false; collectLamps(); collectDetail(); }
   if (frameNo % 120 === 1) gatherSmoke();
   updateSmoke();
   updateLamps();
