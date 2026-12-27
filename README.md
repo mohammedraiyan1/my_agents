@@ -13,7 +13,7 @@
 
 ### [▶ Walk the colony live](https://mohammedraiyan1.github.io/my_agents/)
 
-<img src="assets/readme/majlis.webp" width="800" alt="Sheikh bots standing on the carpet of the NexHire majlis, a three-peaked white tent, as the camera circles slowly around it in the desert">
+<img src="assets/readme/fort.webp" width="800" alt="The NexHire fort in the desert, hand-laid mud walls with a wind tower, a round tower and a palm in the courtyard, as the camera swings slowly around it and a sheikh waits on the carpet by the fire">
 
 </div>
 
@@ -27,7 +27,7 @@ These cards are redrawn from [`data/colony.json`](data/colony.json) every time t
 
 ## What you're looking at
 
-<img src="assets/readme/hero.jpg" width="49%" alt="The NexHire majlis in the afternoon: sheikhs on a patterned carpet before a red-walled tent, a camel resting nearby, and beyond them the white rails, grandstand and timing tower of the camel racing track"> <img src="assets/readme/sheikhs.jpg" width="49%" alt="Close-up of sheikhs in thobes, bishts and ghutras inside the majlis, a brass dallah coffee pot on the carpet behind them">
+<img src="assets/readme/hero.jpg" width="49%" alt="The NexHire fort in the afternoon sun: a sheikh on a carpet by a brazier outside its wooden gate, a camel resting by the wall, and black goat-hair tents and dunes behind"> <img src="assets/readme/sheikhs.jpg" width="49%" alt="Close-up of a sheikh in a white thobe and black bisht at the fort gate at night, the mud walls lit by pierced brass lanterns">
 
 - **Homes are repos.** Each repo gets a black goat-hair tent. As agents work in it, it grows: a **majlis** at 5 agent sessions, a **fort** at 20, a **palace** at 60. The fort is hand-laid mud that leans and stains under its rain spouts, with a wind tower and a courtyard. The palace is white plaster and blue tile under a ribbed gold dome, with a pool and fountain out front.
 - **Sheikhs are agent sessions.** Each one shows what its agent is doing:
@@ -49,9 +49,11 @@ These cards are redrawn from [`data/colony.json`](data/colony.json) every time t
 - **Moonrise.** Press **🌕 Moonrise** in any place. The camera walks out onto open ground, the clock runs on to evening, and a long lens frames the rising moon just over a cliff top (or, in the dunes, over a crest), the way photographers shoot it.
 - **Weather.** Morning fog lies in banks between the tents. A sandstorm rolls down on the camp as a wall and passes over you. Rain is rare: it turns the sand dark, stands in puddles, and brings lightning with thunder after it. Before it hits, an awning goes up over the sheikhs, the camels lie down and the race is called off. It comes and goes by itself, mostly clear, or pick it in the panel.
 - **On your phone.** A tab bar at the bottom opens one small sheet at a time, so the desert keeps the screen. Drag to look around, pinch to zoom, slide two fingers to move, double-tap the sand to go there, and tap a sheikh to poke him.
+<img src="assets/readme/rain.jpg" width="76%" alt="Rain over the fort: lightning behind the towers, puddles on dark sand, lamps lit in the windows, and a sheikh dry under a black awning"> <img src="assets/readme/phone.jpg" width="20%" alt="The colony on a phone: the fort fills the screen above a small weather sheet and a five-tab bar">
+
 - **Film mode.** Press **🎬 Play film** and the colony plays as a short widescreen film with its own score, up to two minutes long. The camp at first light, tents in the morning mist, a falcon the camera follows down over the tents, a camel caravan, the race, a wall of sand rolling in over the camp, camels crossing a dune crest at sundown, the sheikhs up close, under their awning in the rain and by the fire if any are awake, and the moon. It is shot from whatever is really there, so every place and every day gives a different cut. The music (oud, ney, frame drums and strings) and the wind, hooves, fire and tent cloth are all made in the browser, with no recordings. **Save film as video** draws it frame by frame and saves a smooth 1920 px MP4 with the sound in it (needs a browser with WebCodecs, such as Chrome, Edge or Safari).
 
-<img src="assets/readme/rum.jpg" width="49%" alt="Sheikhs in thobes on a patterned carpet outside a white three-peaked majlis tent in Wadi Rum, a red sandstone arch on the sand behind them and a sheer cliff, red below and pale above, filling the sky"> <img src="assets/readme/moonrise.jpg" width="49%" alt="Through a long lens, a huge full moon rises half hidden behind the dark cliff line of Wadi Rum in a deep blue evening sky">
+<img src="assets/readme/rum.jpg" width="49%" alt="The mud fort in Wadi Rum, a red sandstone arch on the sand behind it and a sheer cliff, red below and pale above, filling the sky"> <img src="assets/readme/moonrise.jpg" width="49%" alt="Through a long lens, a huge full moon rises half hidden behind the dark cliff line of Wadi Rum in a deep blue evening sky">
 ## How it stays live
 
 ```
