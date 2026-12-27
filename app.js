@@ -2168,7 +2168,36 @@ function initHomeMaterials() {
     }
     g.strokeStyle = '#8a8a4a'; g.lineWidth = 4; g.beginPath(); g.moveTo(cx, h); g.lineTo(cx, 0); g.stroke();
   });
+  // carved plaster: eight-pointed stars and crosses, cut back into shadow
+  const carved = (g, w, h, face, cut, line) => {
+    g.fillStyle = cut; g.fillRect(0, 0, w, h);
+    for (const [x, y] of [[w / 2, h / 2], [0, 0], [w, 0], [0, h], [w, h]]) { g.fillStyle = face; starPoly(g, x, y, w * 0.3, w * 0.215, 8, Math.PI / 8); g.fill(); g.strokeStyle = line; g.lineWidth = w * 0.02; starPoly(g, x, y, w * 0.2, w * 0.13, 8, Math.PI / 8); g.stroke(); g.fillStyle = cut; g.beginPath(); g.arc(x, y, w * 0.05, 0, Math.PI * 2); g.fill(); }
+    g.strokeStyle = face; g.lineWidth = w * 0.055; for (const [x, y] of [[w / 2, 0], [0, h / 2], [w, h / 2], [w / 2, h]]) { g.beginPath(); g.arc(x, y, w * 0.12, 0, Math.PI * 2); g.stroke(); }
+  };
+  const carveT = repeatTex(canvasTex(256, 256, (g, w, h) => { carved(g, w, h, '#efe8db', '#a8977c', '#c4b496'); noiseOver(g, w, h, 8); }));
+  const carveB = repeatTex(canvasTex(256, 256, (g, w, h) => carved(g, w, h, '#fff', '#000', '#777'), false));
+  const tileT = repeatTex(canvasTex(256, 256, (g, w, h) => { // glazed tile: cream stars and brass lines on deep blue and turquoise
+    g.fillStyle = '#16406b'; g.fillRect(0, 0, w, h);
+    for (const [x, y] of [[w / 2, 0], [0, h / 2], [w, h / 2], [w / 2, h]]) { g.fillStyle = '#1f8a8c'; starPoly(g, x, y, w * 0.21, w * 0.13, 4); g.fill(); g.strokeStyle = '#d9b25c'; g.lineWidth = 4; g.stroke(); }
+    for (const [x, y] of [[w / 2, h / 2], [0, 0], [w, 0], [0, h], [w, h]]) { g.fillStyle = '#efe6d0'; starPoly(g, x, y, w * 0.27, w * 0.18, 8, Math.PI / 8); g.fill(); g.strokeStyle = '#d9b25c'; g.lineWidth = 5; g.stroke(); g.fillStyle = '#16406b'; starPoly(g, x, y, w * 0.13, w * 0.07, 8); g.fill(); }
+    noiseOver(g, w, h, 12);
+  }));
+  const inlayT = repeatTex(canvasTex(512, 512, (g, w, h) => { // marble paving with a star let into each slab
+    g.fillStyle = '#e2d8c4'; g.fillRect(0, 0, w, h);
+    blotches(g, w, h, 50, 20, 90, () => [160, 140, 110, 0.05 + Math.random() * 0.06]);
+    for (let y = 0; y < 2; y++) for (let x = 0; x < 2; x++) { const cx = (x + 0.5) * w / 2, cy = (y + 0.5) * h / 2; g.fillStyle = (x + y) & 1 ? '#8d6a45' : '#5f7a78'; starPoly(g, cx, cy, 70, 50, 8, Math.PI / 8); g.fill(); g.fillStyle = '#ece4d2'; starPoly(g, cx, cy, 36, 22, 8); g.fill(); g.strokeStyle = 'rgba(95,75,50,0.6)'; g.lineWidth = 3; g.strokeRect(x * w / 2, y * h / 2, w / 2, h / 2); }
+    noiseOver(g, w, h, 10);
+  }));
+  const hedgeT = repeatTex(canvasTex(128, 128, (g, w, h) => { g.fillStyle = '#33502a'; g.fillRect(0, 0, w, h); for (let i = 0; i < 700; i++) { const k = Math.random(); g.fillStyle = `rgb(${45 + k * 60},${75 + k * 70},${35 + k * 30})`; g.beginPath(); g.ellipse(Math.random() * w, Math.random() * h, 4, 2, Math.random() * 3, 0, 7); g.fill(); } }), 4, 3);
   HM = {
+    adobe: mat({ map: mud, vertexColors: true, roughness: 0.95, bumpMap: bump, bumpScale: 1.6 }, false),
+    clay: mat({ map: mud, color: '#c98a62', roughness: 0.85 }, false),
+    gilt: mat({ color: '#e3b14e', metalness: 1, roughness: 0.27, emissive: '#c8792a', emissiveIntensity: 0 }, false),
+    carve: mat({ map: carveT, roughness: 0.75, bumpMap: carveB, bumpScale: 3 }, false),
+    tile: mat({ map: tileT, roughness: 0.22, clearcoat: 0.8, clearcoatRoughness: 0.1 }),
+    inlay: mat({ map: inlayT, roughness: 0.35 }, false),
+    lamp: mat({ color: '#f3dcae', emissive: '#ffb45e', emissiveIntensity: 0, roughness: 0.4 }, false),
+    hedge: mat({ map: hedgeT, roughness: 0.9 }, false),
     hair: mat({ map: hair, vertexColors: true, roughness: 1, sheen: 0.25, sheenColor: '#6e5e4c', sheenRoughness: 0.8, side: THREE.DoubleSide, envMapIntensity: 0.25 }),
     sadu: mat({ map: sadu, roughness: 0.9, sheen: 0.3, sheenColor: '#ffcaa0', side: THREE.DoubleSide }),
     canvas: mat({ map: canvasT, vertexColors: true, roughness: 0.95, sheen: 0.12, sheenColor: '#fff4e0', shadowSide: THREE.DoubleSide, envMapIntensity: 0.35 }),
@@ -2203,7 +2232,9 @@ function initHomeMaterials() {
   weave(HM.lining, 'quatrefoil_jacquard_fabric', 4, 4, 0.5, false);
   weave(HM.curtain, 'quatrefoil_jacquard_fabric', 4, 4, 0.5, false);
   weave(HM.mud, 'clay_plaster', 1.5, 1.5, 1.0);
+  weave(HM.adobe, 'clay_plaster', 1.5, 1.5, 1.0);
   weave(HM.white, 'clay_plaster', 1.5, 1.5, 0.5, false);
+  homeGlows.push({ m: HM.gilt, day: 0, night: 0.07 }, { m: HM.lamp, day: 0.05, night: 1.7 });
   homeGlows.push({ m: HM.lattice, day: 0, night: 2.4 }, { m: HM.ember, day: 0.6, night: 3.0 }, { m: HM.dark, day: 0, night: 1.5 });
   flameMap = canvasTex(64, 128, (g, w, h) => { // a soft teardrop, brightest low down
     const gr = g.createRadialGradient(w / 2, h * 0.74, 2, w / 2, h * 0.64, h * 0.52);
@@ -2519,63 +2550,6 @@ function merlonGeo(depth = 0.2, scale = 1) {
   if (scale !== 1) geo.scale(scale, scale, scale);
   return scaleUV(geo, 0.45);
 }
-function buildFort() {
-  const g = new THREE.Group();
-  const S = 6.4, T = 0.55, Hw = 2.5, h2 = S / 2, dW = 1.3, dH = 1.9;
-  const walls = [], beams = [], dark = [], doorG = [], studs = [];
-  walls.push(place(mudBox(S, Hw, T), 0, Hw / 2, -h2 + T / 2));
-  walls.push(place(mudBox(T, Hw, S - 2 * T + 0.04), -h2 + T / 2, Hw / 2, 0));
-  walls.push(place(mudBox(T, Hw, S - 2 * T + 0.04), h2 - T / 2, Hw / 2, 0));
-  const sw = (S - dW) / 2;
-  walls.push(place(mudBox(sw, Hw, T), -(dW / 2 + sw / 2), Hw / 2, h2 - T / 2));
-  walls.push(place(mudBox(sw, Hw, T), dW / 2 + sw / 2, Hw / 2, h2 - T / 2));
-  walls.push(place(mudBox(dW + 0.06, Hw - dH, T), 0, dH + (Hw - dH) / 2, h2 - T / 2));
-  walls.push(place(mudBox(0.32, dH + 0.32, 0.14, 0.04), -(dW / 2 + 0.16), (dH + 0.32) / 2, h2 + 0.05));
-  walls.push(place(mudBox(0.32, dH + 0.32, 0.14, 0.04), dW / 2 + 0.16, (dH + 0.32) / 2, h2 + 0.05));
-  walls.push(place(mudBox(dW + 0.64, 0.3, 0.14, 0.04), 0, dH + 0.17, h2 + 0.05));
-  const step = 0.58, e = h2 - 0.16;
-  const run = (x0, z0, x1, z1) => {
-    const L = Math.hypot(x1 - x0, z1 - z0), n = Math.max(1, Math.round(L / step)), ry = Math.atan2(x1 - x0, z1 - z0) + Math.PI / 2;
-    for (let i = 0; i <= n; i++) { const t = i / n; walls.push(place(merlonGeo(0.22), lerp(x0, x1, t), Hw - 0.02, lerp(z0, z1, t), ry)); }
-  };
-  run(-e, -e, e, -e); run(-e, e, e, e); run(-e, -e + step, -e, e - step); run(e, -e + step, e, e - step);
-  for (let x = -h2 + 0.6; x <= h2 - 0.6; x += 0.62) beams.push(place(new THREE.CylinderGeometry(0.045, 0.05, 0.3, 7), x, Hw - 0.32, -h2 - 0.08, 0, Math.PI / 2));
-  for (let z = -h2 + 0.6; z <= h2 - 0.9; z += 0.62) for (const s of [-1, 1]) beams.push(place(new THREE.CylinderGeometry(0.045, 0.05, 0.3, 7), s * (h2 + 0.08), Hw - 0.32, z, 0, 0, Math.PI / 2));
-  for (const x of [-h2 + 0.6, -h2 + 1.2, h2 - 1.2]) beams.push(place(new THREE.CylinderGeometry(0.045, 0.05, 0.3, 7), x, Hw - 0.32, h2 + 0.08, 0, Math.PI / 2));
-  // round tower at the front right
-  const tr = 1.0, th = 3.5, tx = h2 - 0.3, tz = h2 - 0.3;
-  const tower = new THREE.CylinderGeometry(tr * 0.9, tr, th, 36, 1);
-  { const uv = tower.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 2 * Math.PI * tr * 0.45, uv.getY(i) * th * 0.45); }
-  walls.push(place(tower, tx, th / 2, tz));
-  for (let k = 0; k < 12; k++) { const a = (k / 12) * Math.PI * 2; walls.push(place(merlonGeo(0.2), tx + Math.sin(a) * (tr * 0.9 - 0.12), th - 0.02, tz + Math.cos(a) * (tr * 0.9 - 0.12), a)); }
-  for (const a of [0.5, 1.4, 2.6]) dark.push(place(new THREE.BoxGeometry(0.09, 0.42, 0.06), tx + Math.sin(a) * 0.93, 2.35, tz + Math.cos(a) * 0.93, a));
-  // wind tower (barjeel) at the back left: open on all four sides, X-shaped baffles inside
-  const bx = -h2 + 0.8, bz = -h2 + 0.8, bw = 1.5, b1 = 3.25, b2 = 4.35;
-  walls.push(place(mudBox(bw, b1, bw), bx, b1 / 2, bz));
-  for (const sx of [-1, 1]) for (const sz of [-1, 1]) walls.push(place(mudBox(0.3, b2 - b1 + 0.02, 0.3, 0.04), bx + sx * (bw / 2 - 0.15), (b1 + b2) / 2, bz + sz * (bw / 2 - 0.15)));
-  for (const [ox, oz] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) walls.push(place(mudBox(ox ? 0.3 : 0.16, b2 - b1 + 0.02, oz ? 0.3 : 0.16, 0.03), bx + ox * (bw / 2 - 0.15), (b1 + b2) / 2, bz + oz * (bw / 2 - 0.15)));
-  for (const s of [-1, 1]) walls.push(boxUV(place(new THREE.BoxGeometry(bw * 1.2, b2 - b1, 0.06), bx, (b1 + b2) / 2, bz, s * Math.PI / 4)));
-  walls.push(place(mudBox(bw + 0.14, 0.22, bw + 0.14, 0.04), bx, b2 + 0.11, bz));
-  for (const [ox, oz] of [[-1, -1], [-1, 1], [1, -1], [1, 1], [0, -1], [0, 1], [-1, 0], [1, 0]]) walls.push(place(merlonGeo(0.16, 0.8), bx + ox * (bw / 2 - 0.06), b2 + 0.2, bz + oz * (bw / 2 - 0.06), ox && !oz ? Math.PI / 2 : 0));
-  for (let k = 0; k < 3; k++) beams.push(place(new THREE.CylinderGeometry(0.035, 0.035, bw + 0.5, 6), bx, b1 - 0.12, bz - 0.45 + k * 0.45, 0, 0, Math.PI / 2));
-  // the gate: studded double doors, set back in the wall
-  for (const s of [-1, 1]) {
-    doorG.push(place(new THREE.BoxGeometry(dW / 2 - 0.02, dH - 0.02, 0.08), s * (dW / 4), dH / 2, h2 - T + 0.22));
-    for (let yy = 0.25; yy < dH - 0.1; yy += 0.24) for (let xx = 0.12; xx < dW / 2 - 0.08; xx += 0.17) studs.push(place(new THREE.SphereGeometry(0.018, 8, 6), s * (dW / 2 - xx), yy, h2 - T + 0.27));
-  }
-  for (const s of [-1, 1]) for (const z of [-1.2, 0.6]) dark.push(place(new THREE.BoxGeometry(0.06, 0.4, 0.32), s * (h2 + 0.005), 1.85, z));
-  for (const x of [-1.6, 1.6]) dark.push(place(new THREE.BoxGeometry(0.32, 0.4, 0.06), x, 1.9, -h2 - 0.005));
-  beams.push(place(new THREE.BoxGeometry(0.04, 0.04, 0.2), dW / 2 + 0.45, 1.97, h2 + 0.06));
-  beams.push(place(new THREE.CylinderGeometry(0.016, 0.018, 1.1, 8), tx, th + 0.55, tz));
-  g.add(meshOf(merged(walls), HM.mud), meshOf(merged(beams), HM.wood), meshOf(merged(dark), HM.dark, false), meshOf(merged(doorG), HM.wood), meshOf(merged(studs), HM.stud));
-  const flag = meshOf(pennant(0.7, 0.36), HM.flag); flag.position.set(tx + 0.01, th + 0.88, tz); g.add(flag);
-  const L = buildLantern(1); L.g.remove(L.light); L.g.position.set(dW / 2 + 0.45, 1.45, h2 + 0.14); g.add(L.g);
-  const gateLight = new THREE.PointLight('#ffb066', 0, 7, 2); gateLight.position.set(dW / 2 + 0.45, 1.62, h2 + 0.4); g.add(gateLight); homeLights.push({ light: gateLight, base: 3.5, flicker: true });
-  homeGlows.push({ m: L.glass, day: 0.1, night: 5 });
-  const palm = buildPalm(4.3, 7); palm.position.set(0.9, 0, -0.7); g.add(palm);
-  g.userData = { top: 5.0, foot: [-(h2 + 0.23), tx + tr, -(h2 + 0.23), tz + tr] };
-  return g;
-}
 
 // ---- 4 · Palace: white walls, a pointed-arch arcade, a gold dome, palms and a pool
 function archPts(cx, y0, w, hs, ht, n = 10) { // pointed arch: foot left, up, over the point, down to foot right
@@ -2590,72 +2564,329 @@ const archBand = (cx, y0, w, hs, ht, t) => new THREE.Shape([...archPts(cx, y0, w
 function fitUV(geo, x0, y0, w, h) { const p = geo.attributes.position, uv = geo.attributes.uv; for (let i = 0; i < p.count; i++) uv.setXY(i, (p.getX(i) - x0) / w, (p.getY(i) - y0) / h); return geo; }
 const DOME = [[1.0, 0], [1.07, 0.16], [1.1, 0.36], [1.06, 0.58], [0.95, 0.8], [0.76, 1.02], [0.52, 1.22], [0.27, 1.38], [0.09, 1.48], [0.0, 1.53]];
 const domeGeo = (r, seg = 48) => new THREE.LatheGeometry(DOME.map(([x, y]) => new THREE.Vector2(x * r, y * r)), seg);
+// ---------- the fort: hand-laid mud, never quite straight ----------
+const mudN = (x, y, z, s) => sn(x * 0.7 + y * 0.45 + s, z * 0.7 - y * 0.35 + s * 2) * 0.62 + sn(x * 2.3 - y * 1.4 + s, z * 2.3 + y * 1.8) * 0.26;
+function mudField(x, y, z, o) { // how far the builders' hands wandered at a point; walls also lean in as they rise
+  const up = Math.min(Math.max(y, 0), 2.6), b = 0.024 * up - 0.034 * (1 - smooth(0, 0.5, y)); // and spread at the foot, where every winter's repairs pile up
+  const k = z > 2.4 ? 0.12 + 0.88 * smooth(1.25, 1.8, Math.abs(x)) : 1; // the gatehouse is dressed flatter than the rest
+  o[0] = mudN(x, y, z, 3.1) * 0.055 * k - x * b; o[2] = mudN(x, y, z, 9.7) * 0.055 * k - z * b; o[1] = sn(x * 0.8 + 5, z * 0.8) * 0.022 * up * k;
+  return o;
+}
+function handLaid(geo) { // bend a mesh by that field and turn its normals to suit
+  const p = geo.attributes.position, n = geo.attributes.normal, D = [0, 0, 0], X = [0, 0, 0], Y = [0, 0, 0], Z = [0, 0, 0], e = 0.04;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), a = n.getX(i), b = n.getY(i), c = n.getZ(i);
+    mudField(x, y, z, D); mudField(x + e, y, z, X); mudField(x, y + e, z, Y); mudField(x, y, z + e, Z);
+    const g = (J) => ((J[0] - D[0]) * a + (J[1] - D[1]) * b + (J[2] - D[2]) * c) / e;
+    const nx = a - g(X), ny = b - g(Y), nz = c - g(Z), l = Math.hypot(nx, ny, nz) || 1;
+    p.setXYZ(i, x + D[0], y + D[1], z + D[2]); n.setXYZ(i, nx / l, ny / l, nz / l);
+  }
+  return geo;
+}
+function softBox(w, h, d, r = 0.07, seg = 0.22) { // a finely divided box with worn edges
+  const k = (v) => Math.max(1, Math.min(48, Math.round(v / seg))), geo = new THREE.BoxGeometry(w, h, d, k(w), k(h), k(d)), p = geo.attributes.position, n = geo.attributes.normal;
+  const ix = w / 2 - r, iy = h / 2 - r, iz = d / 2 - r, cl = (v, m) => Math.max(-m, Math.min(m, v));
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i), qx = cl(x, ix), qy = cl(y, iy), qz = cl(z, iz), dx = x - qx, dy = y - qy, dz = z - qz, l = Math.hypot(dx, dy, dz);
+    p.setXYZ(i, qx + (dx / l) * r, qy + (dy / l) * r, qz + (dz / l) * r); n.setXYZ(i, dx / l, dy / l, dz / l);
+  }
+  return geo;
+}
+function faceUV(src, s = 0.45) { // like boxUV, but a whole triangle at a time, so nothing smears round a worn corner
+  const geo = src.index ? src.toNonIndexed() : src, p = geo.attributes.position, uv = geo.attributes.uv, A = new THREE.Vector3(), B = new THREE.Vector3(), C = new THREE.Vector3();
+  for (let i = 0; i < p.count; i += 3) {
+    A.fromBufferAttribute(p, i); B.fromBufferAttribute(p, i + 1).sub(A); C.fromBufferAttribute(p, i + 2).sub(A); B.cross(C);
+    const ax = Math.abs(B.x), ay = Math.abs(B.y), az = Math.abs(B.z);
+    for (let k = i; k < i + 3; k++) uv.setXY(k, (ax > az && ax >= ay ? p.getZ(k) : p.getX(k)) * s, (ay > ax && ay > az ? p.getZ(k) : p.getY(k)) * s);
+  }
+  return geo;
+}
+const shapeOf = (pts, holes = []) => { const s = new THREE.Shape(pts); for (const h of holes) s.holes.push(new THREE.Path(h)); return s; };
+const rectPts = (x0, y0, x1, y1) => [new THREE.Vector2(x0, y0), new THREE.Vector2(x1, y0), new THREE.Vector2(x1, y1), new THREE.Vector2(x0, y1)];
+const slab = (shape, depth, uv = 0.45) => scaleUV(new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false }), uv);
+function lathe(profile, seg = 48, step = 0) { // [r, y] pairs, foot first; step adds rings so colour and wobble have something to hold
+  const pts = [];
+  for (let i = 0; i < profile.length; i++) {
+    const [r, y] = profile[i]; pts.push(new THREE.Vector2(r, y));
+    if (step && i + 1 < profile.length) { const [r1, y1] = profile[i + 1], n = Math.floor(Math.hypot(r1 - r, y1 - y) / step); for (let k = 1; k < n; k++) pts.push(new THREE.Vector2(lerp(r, r1, k / n), lerp(y, y1, k / n))); }
+  }
+  return new THREE.LatheGeometry(pts, seg);
+}
+const jarGeo = (h) => lathe([[0.001, 0], [0.2, 0], [0.3, 0.16], [0.36, 0.4], [0.33, 0.64], [0.2, 0.82], [0.15, 0.88], [0.15, 0.95], [0.2, 1], [0.17, 1], [0.12, 0.9]].map(([r, y]) => [r * h, y * h]), 24);
+function roundMerlon(w, h, d) { // a rounded tooth, patted into shape by hand
+  const s = new THREE.Shape(); s.moveTo(-w / 2, 0); s.lineTo(w / 2, 0); s.lineTo(w * 0.47, h * 0.45); s.quadraticCurveTo(w * 0.42, h * 0.8, 0, h); s.quadraticCurveTo(-w * 0.42, h * 0.8, -w * 0.47, h * 0.45); s.closePath();
+  return scaleUV(new THREE.ExtrudeGeometry(s, { depth: d - 0.06, bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.025, bevelSegments: 2, curveSegments: 6 }).translate(0, 0, -(d - 0.06) / 2), 0.45);
+}
+function buildFort() {
+  const g = new THREE.Group();
+  const S = 6.4, T = 0.55, Hw = 2.5, h2 = S / 2, dW = 1.5, dH = 1.62;
+  const walls = [], trim = [], wood = [], dark = [], pit = [], iron = [], lattice = [], clay = [], cloth = [], spouts = [];
+  const wall = (w, h, d, x, y, z, r) => walls.push(faceUV(place(softBox(w, h, d, r), x, y, z)));
+  const beam = (x, y, z, L, ax, r = 0.05) => wood.push(place(new THREE.CylinderGeometry(r * 0.92, r, L, 9), x, y, z, 0, ax === 'z' ? Math.PI / 2 : 0, ax === 'x' ? Math.PI / 2 : 0));
+  // the curtain walls
+  const sw = h2 - 1.15;
+  wall(S, Hw, T, 0, Hw / 2, -h2 + T / 2); wall(T, Hw, S, -h2 + T / 2, Hw / 2, 0); wall(T, Hw, S, h2 - T / 2, Hw / 2, 0);
+  for (const s of [-1, 1]) wall(sw, Hw, T, s * (h2 - sw / 2), Hw / 2, h2 - T / 2);
+  // the parapet: a rounded lip, then the teeth
+  const lip = 0.1, e = h2 - 0.17;
+  for (const [w, d, x, z] of [[S + 0.1, 0.62, 0, -h2 + 0.26], [0.62, S + 0.1, -h2 + 0.26, 0], [0.62, S + 0.1, h2 - 0.26, 0], [sw, 0.62, -(h2 - sw / 2), h2 - 0.26], [sw, 0.62, h2 - sw / 2, h2 - 0.26]]) wall(w, lip, d, x, Hw - 0.02, z, 0.045);
+  const teeth = (x0, z0, x1, z1) => {
+    const L = Math.hypot(x1 - x0, z1 - z0), n = Math.max(1, Math.round(L / 0.46)), ry = Math.atan2(x1 - x0, z1 - z0) + Math.PI / 2;
+    for (let i = 0; i <= n; i++) { const t = i / n, x = lerp(x0, x1, t), z = lerp(z0, z1, t), k = 1 + 0.12 * sn(x * 3.1, z * 3.3); trim.push(place(roundMerlon(0.31, 0.44 * k, 0.24), x, Hw + 0.01, z, ry)); }
+  };
+  teeth(-e, -e, e, -e); teeth(-e, e, -1.5, e); teeth(1.5, e, e - 0.9, e); teeth(-e, -e + 0.46, -e, e - 0.46); teeth(e, -e + 0.46, e, e - 1.0);
+  // ceiling beams poke through the walls; between them, wooden spouts throw the rain clear and stain the mud below
+  for (let x = -h2 + 0.55; x < h2 - 0.4; x += 0.5) beam(x, Hw - 0.42, -h2 - 0.04, 0.34, 'z', 0.045 + 0.008 * sn(x * 5, 1));
+  for (let z = -h2 + 0.55; z < h2 - 1.2; z += 0.5) for (const s of [-1, 1]) beam(s * (h2 + 0.04), Hw - 0.42, z, 0.34, 'x', 0.045 + 0.008 * sn(z * 5, s));
+  for (const x of [-2.75, -2.25, -1.75, 1.5]) beam(x, Hw - 0.42, h2 + 0.04, 0.3, 'z');
+  const spout = (x, z, ax, s) => {
+    const L = 0.62, o = s * (h2 + 0.14), px = ax === 'x' ? o : x, pz = ax === 'z' ? o : z, y = Hw - 0.17;
+    wood.push(place(new THREE.BoxGeometry(ax === 'x' ? L : 0.13, 0.03, ax === 'z' ? L : 0.13), px, y, pz));
+    for (const q of [-1, 1]) wood.push(place(new THREE.BoxGeometry(ax === 'x' ? L : 0.025, 0.08, ax === 'z' ? L : 0.025), px + (ax === 'z' ? q * 0.06 : 0), y + 0.04, pz + (ax === 'x' ? q * 0.06 : 0)));
+    spouts.push([ax === 'x' ? s * h2 : x, ax === 'z' ? s * h2 : z]);
+  };
+  spout(-2.0, 0, 'z', 1); spout(-0.6, 0, 'z', -1); spout(1.9, 0, 'z', -1); spout(0, 0.1, 'x', -1); spout(0, -1.4, 'x', 1); spout(0, 1.0, 'x', 1);
+  // the gatehouse: a pointed arch in a raised frame, with panels cut into the plaster either side
+  const PW = 2.5, PH = 2.92, pz = h2 + 0.27, back = h2 - T;
+  trim.push(place(slab(shapeOf([new THREE.Vector2(-PW / 2, 0), ...archPts(0, 0, dW, 1.72, 2.34), new THREE.Vector2(PW / 2, 0), new THREE.Vector2(PW / 2, PH), new THREE.Vector2(-PW / 2, PH)]), pz - back), 0, 0, back));
+  trim.push(place(slab(archBand(0, 0, dW + 0.1, 1.72, 2.38, 0.09), 0.06), 0, 0, pz));
+  trim.push(place(slab(shapeOf(rectPts(-PW / 2 + 0.08, 0, PW / 2 - 0.08, PH - 0.1), [rectPts(-PW / 2 + 0.17, 0.02, PW / 2 - 0.17, PH - 0.19)]), 0.07), 0, 0, pz));
+  wall(PW + 0.16, 0.13, pz - back + 0.12, 0, PH + 0.03, (pz + back) / 2, 0.05);
+  for (let i = -2; i <= 2; i++) trim.push(place(roundMerlon(0.34, 0.5, 0.24), i * 0.53, PH + 0.08, pz - 0.2));
+  for (let k = 0; k < 7; k++) pit.push(place(triGeo(0.13, 0.05), (k - 3) * 0.24, 2.55, pz + 0.03, 0, 0, k % 2 ? Math.PI : 0)); // a frieze of little triangles
+  // the doors: planks on rails, iron-studded, with a wicket to duck through
+  const dz = back + 0.3;
+  for (const s of [-1, 1]) {
+    for (let k = 0; k < 4; k++) { const w = dW / 8; wood.push(place(new THREE.BoxGeometry(w - 0.008, dH - 0.02, 0.055 + 0.008 * (k % 2)), s * (k + 0.5) * w, dH / 2, dz)); }
+    for (const y of [0.2, 0.62, 1.04, 1.44]) {
+      wood.push(place(new THREE.BoxGeometry(dW / 2 - 0.05, 0.085, 0.035), s * dW / 4, y, dz + 0.045));
+      for (let k = 0; k < 6; k++) iron.push(place(new THREE.SphereGeometry(0.021, 6, 4), s * (0.06 + k * 0.124), y, dz + 0.066, 0, 0, 0, 1, 1, 0.7));
+    }
+    iron.push(place(new THREE.TorusGeometry(0.055, 0.009, 8, 20), s * 0.1, 0.84, dz + 0.055));
+  }
+  wood.push(place(new THREE.BoxGeometry(0.07, dH, 0.05), 0, dH / 2, dz + 0.05), place(new THREE.BoxGeometry(dW + 0.3, 0.13, 0.24), 0, dH + 0.06, dz + 0.02), place(new THREE.BoxGeometry(dW, 0.05, 0.3), 0, 0.025, dz));
+  lattice.push(place(scaleUV(new THREE.ShapeGeometry(new THREE.Shape(archPts(0, 1.72, dW, 1.721, 2.34))), 2.6), 0, 0, dz));
+  // arched windows with wooden bars, sunk in a raised surround
+  const win = (x, y, z, ry, w = 0.42, hh = 0.72) => {
+    const M = (geo, list) => list.push(place(geo, x, y, z, ry));
+    M(slab(archBand(0, 0, w, hh * 0.62, hh, 0.07), 0.12).translate(0, 0, -0.03), trim);
+    M(new THREE.ShapeGeometry(new THREE.Shape(archPts(0, 0, w, hh * 0.62, hh))).translate(0, 0, 0.045), dark);
+    for (let k = 1; k < 4; k++) M(new THREE.CylinderGeometry(0.012, 0.012, hh * 0.9, 6).translate((k / 4 - 0.5) * w, hh * 0.45, 0.055), wood);
+    for (const q of [0.3, 0.62]) M(new THREE.BoxGeometry(w, 0.025, 0.025).translate(0, hh * q, 0.057), wood);
+    M(new THREE.BoxGeometry(w + 0.2, 0.05, 0.13).translate(0, -0.025, 0.04), wood);
+  };
+  for (const s of [-1, 1]) for (const z of s < 0 ? [-1.7, 0.2, 1.9] : [-1.9, -0.2]) win(s * h2, 1.12, z, s * Math.PI / 2);
+  for (const x of [-1.5, 0.4, 2.1]) win(x, 1.12, -h2, Math.PI);
+  win(-2.35, 1.12, h2, 0);
+  // the round tower at the front right
+  const tr = 1.0, th = 3.75, tx = h2 - 0.3, tz = h2 - 0.3;
+  const drum = lathe([[1.12, -0.05], [1.05, 0.25], [1.0, 0.7], [0.93, 2.6], [0.9, 3.02], [0.97, 3.08], [0.98, 3.17], [0.9, 3.24], [0.88, th], [0.68, th], [0.68, 3.35], [0.001, 3.35]], 64, 0.15);
+  { const uv = drum.attributes.uv, p = drum.attributes.position; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 3, p.getY(i) * 0.45); }
+  walls.push(place(drum, tx, 0, tz));
+  for (let k = 0; k < 13; k++) { const a = (k / 13) * Math.PI * 2; trim.push(place(roundMerlon(0.27, 0.42, 0.2), tx + Math.sin(a) * 0.78, th - 0.02, tz + Math.cos(a) * 0.78, a)); }
+  for (let k = 0; k < 18; k++) { const a = (k / 18) * Math.PI * 2; pit.push(place(triGeo(0.15, 0.08), tx + Math.sin(a) * 0.945, 2.72, tz + Math.cos(a) * 0.945, a, 0, k % 2 ? Math.PI : 0)); }
+  for (const a of [0.15, 1.25, 2.3]) win(tx + Math.sin(a) * 0.955, 1.62, tz + Math.cos(a) * 0.955, a, 0.3, 0.6);
+  for (let k = 0; k < 9; k++) { const a = (k / 9) * Math.PI * 2 + 0.2; wood.push(place(new THREE.CylinderGeometry(0.035, 0.04, 0.3, 8), tx + Math.sin(a) * 0.95, 3.44, tz + Math.cos(a) * 0.95, a, Math.PI / 2)); }
+  beam(tx, th + 0.5, tz, 1.5, 'y', 0.02);
+  // the wind tower at the back left: paired arches on every side, cross-walls inside to turn the breeze down
+  const bw = 1.5, bx = -h2 + bw / 2 + 0.02, bz = -h2 + bw / 2 + 0.02, b1 = 3.3, bh = 1.3;
+  wall(bw, b1, bw, bx, b1 / 2, bz, 0.05);
+  wall(bw + 0.14, 0.12, bw + 0.14, bx, b1, bz, 0.05);
+  const face = () => slab(shapeOf(rectPts(-bw / 2, 0, bw / 2, bh), [-1, 1].map((s) => archPts(s * 0.35, 0.14, 0.48, 0.78, 1.08))), 0.14);
+  const blind = () => slab(shapeOf(rectPts(-bw / 2 + 0.1, 0, bw / 2 - 0.1, 0.62), [-1, 0, 1].map((k) => archPts(k * 0.42, 0.08, 0.28, 0.34, 0.52, 5))), 0.045);
+  for (let k = 0; k < 4; k++) {
+    const a = (k * Math.PI) / 2, sx = Math.sin(a), cz = Math.cos(a);
+    trim.push(place(face(), bx + sx * (bw / 2 - 0.14), b1 + 0.04, bz + cz * (bw / 2 - 0.14), a), place(blind(), bx + sx * bw / 2, 2.62, bz + cz * bw / 2, a));
+    for (const s of [-1, 0, 1]) trim.push(place(roundMerlon(0.24, 0.3, 0.16), bx + sx * 0.7 + cz * s * 0.56, b1 + bh + 0.17, bz + cz * 0.7 - sx * s * 0.56, a));
+  }
+  for (const s of [-1, 1]) trim.push(boxUV(place(new THREE.BoxGeometry(bw * 1.25, bh, 0.07), bx, b1 + bh / 2, bz, s * Math.PI / 4)));
+  wall(bw + 0.16, 0.16, bw + 0.16, bx, b1 + bh + 0.1, bz, 0.05);
+  for (let k = 0; k < 3; k++) { beam(bx, b1 - 0.14, bz - 0.45 + k * 0.45, bw + 0.55, 'x', 0.03); beam(bx - 0.45 + k * 0.45, b1 + bh - 0.08, bz, bw + 0.5, 'z', 0.026); }
+  // inside: rooms along the back, a stair up to their roof, a firing step behind the gate, a well
+  const rz = -h2 + T + 0.85, rh = 1.95;
+  wall(S - 2 * T + 0.1, rh, 1.7, 0, rh / 2, rz, 0.05); wall(S - 2 * T + 0.1, 0.24, 0.18, 0, rh + 0.08, rz + 0.78, 0.05);
+  for (let x = -2.4; x < 2.6; x += 0.42) beam(x, rh - 0.18, rz + 0.9, 0.3, 'z', 0.04);
+  for (const x of [-0.6, 1.5]) { trim.push(place(slab(archBand(x, 0, 0.7, 1.1, 1.5, 0.08), 0.05), 0, 0, rz + 0.85)); wood.push(place(fitUV(new THREE.ShapeGeometry(new THREE.Shape(archPts(x, 0, 0.7, 1.1, 1.5))), x - 0.35, 0, 0.7, 1.5), 0, 0, rz + 0.862)); }
+  win(0.45, 0.8, rz + 0.85, 0, 0.34, 0.55);
+  for (let k = 0; k < 9; k++) wall(0.62, 0.215 * (k + 1), 0.31, -h2 + T + 0.31, (0.215 * (k + 1)) / 2, 1.95 - k * 0.3, 0.03);
+  for (const s of [-1, 1]) { wood.push(place(new THREE.BoxGeometry(1.35, 0.06, 0.6), s * 1.9 - 0.1, 1.72, back - 0.26)); for (const o of [-0.55, 0, 0.55]) beam(s * 1.9 - 0.1 + o, 1.66, back - 0.26, 0.7, 'z', 0.035); }
+  walls.push(place(lathe([[0.42, 0], [0.42, 0.5], [0.3, 0.5], [0.3, 0.05]], 28, 0.12), -0.9, 0, 0.9)); pit.push(place(new THREE.CircleGeometry(0.31, 24), -0.9, 0.2, 0.9, 0, -Math.PI / 2));
+  for (const s of [-1, 1]) beam(-0.9 + s * 0.4, 0.6, 0.9, 1.2, 'y', 0.03); beam(-0.9, 1.17, 0.9, 0.95, 'x', 0.03);
+  // out front: a mud bench with a rug, water jars in the shade, firewood
+  wall(1.35, 0.4, 0.46, -2.45, 0.2, h2 + 0.3, 0.07);
+  cloth.push(boxUV(place(new RoundedBoxGeometry(1.2, 0.07, 0.42, 2, 0.03), -2.45, 0.43, h2 + 0.31), 1.4), boxUV(place(new RoundedBoxGeometry(0.42, 0.26, 0.14, 2, 0.06), -2.8, 0.58, h2 + 0.16, 0, -0.2), 1.4), boxUV(place(new RoundedBoxGeometry(0.42, 0.26, 0.14, 2, 0.06), -2.15, 0.58, h2 + 0.16, 0, -0.2), 1.4));
+  for (const [x, z, h] of [[1.52, h2 + 0.36, 0.62], [1.85, h2 + 0.24, 0.48], [-1.52, h2 + 0.3, 0.5]]) clay.push(place(jarGeo(h), x, 0, z, x * 5));
+  for (let k = 0; k < 14; k++) { const row = k < 5 ? 0 : k < 9 ? 1 : k < 12 ? 2 : 3, i = k - [0, 5, 9, 12][row]; wood.push(place(new THREE.CylinderGeometry(0.045, 0.05, 0.72 + 0.1 * sn(k * 3.3, 2), 7), -h2 - 0.32 - 0.03 * sn(k, 5), 0.05 + row * 0.085, 1.2 + i * 0.1 + row * 0.05, 0.05 * sn(k * 2, 1), Math.PI / 2, Math.PI / 2)); }
+  // weathering: damp and splashed sand at the foot, long stains under the spouts, sun-bleached above
+  const age = (fine) => (x, y, z, c) => {
+    let v = 1.02 + 0.11 * mudN(x * 1.3, y, z * 1.3, 21) + 0.05 * sn(x * 5 + y * 4, z * 5 - y * 3), warm = 0;
+    if (fine) {
+      const low = 1 - THREE.MathUtils.smoothstep(y + 0.22 * sn(x * 2.2, z * 2.2), 0.05, 0.85); v *= 1 - 0.24 * low; warm += 0.05 * low;
+      if (y < Hw - 0.1) for (const [sx, sz] of spouts) { const d = Math.hypot(x - sx, z - sz); if (d < 0.5) v *= 1 - 0.34 * Math.max(0, 1 - Math.abs(d + 0.06 * sn(y * 3, sx)) / (0.15 + 0.07 * (Hw - y))) * (0.45 + 0.55 * (y / Hw)); }
+    }
+    if (y > Hw - 0.15) v *= 1.05;
+    c[0] = v * (1 + warm * 0.4); c[1] = v; c[2] = v * (1 - warm);
+  };
+  for (const [list, m, fine, cast] of [[walls, HM.adobe, true, true], [trim, HM.adobe, false, true], [wood, HM.wood, null, true], [dark, HM.dark, null, false], [pit, HM.char, null, false], [iron, HM.stud, null, true], [lattice, HM.lattice, null, false], [clay, HM.clay, null, true], [cloth, HM.curtain, null, true]]) {
+    const geo = merged(list); if (fine !== null) tint(geo, age(fine)); g.add(meshOf(handLaid(geo), m, cast));
+  }
+  const F = mudField(tx, 2.6, tz, [0, 0, 0]);
+  const flag = meshOf(pennant(0.8, 0.42), HM.flag); flag.position.set(tx + F[0] + 0.01, th + 1.0, tz + F[2]); g.add(flag);
+  // two lanterns on iron arms beside the gate
+  for (const s of [-1, 1]) {
+    const L = buildLantern(1); L.g.remove(L.light); L.g.position.set(s * 1.0, 1.42, pz + 0.12); g.add(L.g); homeGlows.push({ m: L.glass, day: 0.1, night: 5 });
+    g.add(meshOf(place(new THREE.BoxGeometry(0.025, 0.025, 0.3), s * 1.0, 1.92, pz + 0.02), HM.char));
+  }
+  const gateLight = new THREE.PointLight('#ffb066', 0, 8, 2); gateLight.position.set(0.75, 1.6, pz + 0.5); g.add(gateLight); homeLights.push({ light: gateLight, base: 4, flicker: true });
+  const palm = buildPalm(4.3, 7); palm.position.set(1.1, 0, 0.75); g.add(palm);
+  g.userData = { top: 5.0, foot: [-(h2 + 0.23), tx + tr, -(h2 + 0.23), tz + tr] };
+  return g;
+}
+function triGeo(w, d) { const h = w * 0.87; return new THREE.ExtrudeGeometry(new THREE.Shape([new THREE.Vector2(-w / 2, -h / 2), new THREE.Vector2(w / 2, -h / 2), new THREE.Vector2(0, h / 2)]), { depth: d, bevelEnabled: false }).translate(0, 0, -d + 0.012); }
+// ---------- the palace: white plaster, carved bands, tile and gilding ----------
+function ribbedDome(r, ribs, seg = 4) { // a melon dome: the profile of domeGeo, gathered into ribs
+  const pts = new THREE.SplineCurve(DOME.map(([x, y]) => new THREE.Vector2(x * r, y * r))).getPoints(r > 1 ? 28 : 16), geo = new THREE.LatheGeometry(pts, ribs * seg), p = geo.attributes.position, n = geo.attributes.normal;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), z = p.getZ(i), a = Math.atan2(x, z), k = 0.045 * Math.abs(Math.sin((a * ribs) / 2)), t = Math.min(1, Math.hypot(x, z) / (0.5 * r));
+    p.setX(i, x * (1 + k * t)); p.setZ(i, z * (1 + k * t));
+  }
+  const old = n.clone(); geo.computeVertexNormals();
+  const W = seg * ribs + 1, H = pts.length; // the last column repeats the first: share their normals so no seam shows
+  for (let j = 0; j < H; j++) { const a = j, b = (W - 1) * H + j, x = n.getX(a) + n.getX(b), y = n.getY(a) + n.getY(b), z = n.getZ(a) + n.getZ(b), l = Math.hypot(x, y, z) || 1; for (const q of [a, b]) n.setXYZ(q, x / l, y / l, z / l); }
+  for (let i = 0; i < W; i++) { const q = i * H + H - 1; n.setXYZ(q, 0, 1, 0); }
+  if (n.getX(3) * old.getX(3) + n.getZ(3) * old.getZ(3) < 0) for (let i = 0; i < n.count; i++) n.setXYZ(i, -n.getX(i), -n.getY(i), -n.getZ(i));
+  return geo;
+}
 function buildPalace() {
   const g = new THREE.Group();
-  const y0 = 0.32, Wm = 8.0, Dm = 5.6, Hm = 3.0, zA = 3.75;
-  const white = [], gold = [], stone = [], lattice = [], doors = [];
-  stone.push(boxUV(place(new THREE.BoxGeometry(9.5, y0, 7.45), 0, y0 / 2, 0.52), 0.5));
-  white.push(place(boxUV(new RoundedBoxGeometry(Wm, Hm, Dm, 2, 0.04)), 0, y0 + Hm / 2, 0));
-  // the arcade: one outline with five pointed openings cut up from the floor
-  const AW = 8.4, AH = 2.75, aw = 1.05, hs = 1.7, ht = 2.32, xs = [];
-  for (let i = 0; i < 5; i++) xs.push(-AW / 2 + (AW / 5) * (i + 0.5));
-  const outline = [new THREE.Vector2(-AW / 2, 0)];
-  for (const cx of xs) outline.push(...archPts(cx, 0, aw, hs, ht));
-  outline.push(new THREE.Vector2(AW / 2, 0), new THREE.Vector2(AW / 2, AH), new THREE.Vector2(-AW / 2, AH));
-  white.push(place(scaleUV(new THREE.ExtrudeGeometry(new THREE.Shape(outline), { depth: 0.32, bevelEnabled: false }), 0.45), 0, y0, zA - 0.16));
-  for (const cx of xs) gold.push(place(new THREE.ExtrudeGeometry(archBand(cx, 0, aw, hs, ht, 0.07), { depth: 0.035, bevelEnabled: false }), 0, y0, zA + 0.16));
-  white.push(place(boxUV(new THREE.BoxGeometry(AW + 0.1, 0.24, zA + 0.2 - Dm / 2)), 0, y0 + AH + 0.12, (zA + 0.2 + Dm / 2) / 2));
-  gold.push(place(new THREE.BoxGeometry(AW + 0.18, 0.07, 0.07), 0, y0 + AH + 0.21, zA + 0.2));
-  gold.push(place(new THREE.BoxGeometry(AW + 0.18, 0.05, 0.05), 0, y0 + AH - 0.02, zA + 0.18));
-  // facade behind it: a gold door and mashrabiya windows
-  doors.push(place(fitUV(new THREE.ShapeGeometry(new THREE.Shape(archPts(0, 0, 1.3, 1.75, 2.45))), -0.65, 0, 1.3, 2.45), 0, y0, Dm / 2 + 0.006));
-  gold.push(place(new THREE.ExtrudeGeometry(archBand(0, 0, 1.3, 1.75, 2.45, 0.09), { depth: 0.03, bevelEnabled: false }), 0, y0, Dm / 2));
-  const win = (cx, face) => { // face: 0 front, ±1 sides
-    const geo = scaleUV(new THREE.ShapeGeometry(new THREE.Shape(archPts(cx, 0.7, 0.72, 1.55, 2.02))), 2.2);
-    const band = new THREE.ExtrudeGeometry(archBand(cx, 0.7, 0.72, 1.55, 2.02, 0.06), { depth: 0.03, bevelEnabled: false });
-    const sill = new THREE.BoxGeometry(0.92, 0.06, 0.1).translate(cx, 0.67, 0.03);
-    for (const [geom, list] of [[geo, lattice], [band, gold], [sill, gold]]) {
-      if (face === 0) list.push(place(geom, 0, y0, Dm / 2 + 0.006));
-      else list.push(place(geom, face * (Wm / 2 + 0.006), y0, 0, face * Math.PI / 2));
-    }
+  const y0 = 0.4, Wm = 8.0, Dm = 5.6, Hm = 3.0, zA = 3.75, zF = Dm / 2, V = (x, y) => new THREE.Vector2(x, y);
+  const white = [], gold = [], gilt = [], stone = [], lattice = [], doors = [], carve = [], tile = [], floor = [], lamp = [], hedge = [], pit = [];
+  const box = (list, w, h, d, x, y, z, r = 0) => list.push(boxUV(place(r ? new RoundedBoxGeometry(w, h, d, 2, r) : new THREE.BoxGeometry(w, h, d), x, y, z)));
+  const strip = (list, w, h, x, y, z, ry, s) => list.push(place(scaleUV(fitUV(new THREE.PlaneGeometry(w, h), -w / 2, -h / 2, h, h), s || 1), x, y, z, ry)); // a band whose pattern repeats to fit its height
+  const column = (x, y, z, h, r) => {
+    white.push(place(lathe([[r * 1.7, 0], [r * 1.7, r * 0.7], [r * 1.25, r * 1.2], [r * 1.4, r * 1.7], [r, r * 2.3], [r * 1.05, h * 0.45], [r * 0.88, h - r * 4.2], [r * 1.15, h - r * 3.4], [r * 1.9, h - r * 0.9], [r * 2, h]], 20), x, y, z));
+    gold.push(place(new THREE.TorusGeometry(r * 0.98, r * 0.2, 4, 12), x, y + h - r * 4.1, z, 0, Math.PI / 2)); box(white, r * 4.2, r * 0.9, r * 4.2, x, y + h + r * 0.45, z);
   };
-  for (const cx of [-3.05, -1.55, 1.55, 3.05]) win(cx, 0);
-  for (const s of [-1, 1]) for (const cx of [-1.6, 0, 1.6]) win(cx * -s, s);
-  // roofline: a gold band and white crenellations
-  gold.push(place(new THREE.BoxGeometry(Wm + 0.06, 0.08, 0.06), 0, y0 + Hm - 0.14, Dm / 2 + 0.01), place(new THREE.BoxGeometry(Wm + 0.06, 0.08, 0.06), 0, y0 + Hm - 0.14, -Dm / 2 - 0.01));
-  for (const s of [-1, 1]) gold.push(place(new THREE.BoxGeometry(0.06, 0.08, Dm + 0.06), s * (Wm / 2 + 0.01), y0 + Hm - 0.14, 0));
-  for (let x = -Wm / 2 + 0.25; x <= Wm / 2 - 0.25 + 1e-6; x += 0.5) for (const z of [-Dm / 2 + 0.1, Dm / 2 - 0.1]) white.push(place(merlonGeo(0.14, 0.75), x, y0 + Hm - 0.01, z));
-  for (let z = -Dm / 2 + 0.6; z <= Dm / 2 - 0.6 + 1e-6; z += 0.5) for (const s of [-1, 1]) white.push(place(merlonGeo(0.14, 0.75), s * (Wm / 2 - 0.1), y0 + Hm - 0.01, z, Math.PI / 2));
-  // the dome
-  const dy = y0 + Hm;
-  const drum = new THREE.CylinderGeometry(1.45, 1.5, 0.7, 48, 1);
-  { const uv = drum.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 4, uv.getY(i) * 0.3); }
-  white.push(place(drum, 0, dy + 0.35, 0));
-  gold.push(place(new THREE.CylinderGeometry(1.5, 1.5, 0.08, 48), 0, dy + 0.7, 0));
-  for (let k = 0; k < 8; k++) { const a = (k / 8) * Math.PI * 2; lattice.push(place(scaleUV(new THREE.ShapeGeometry(new THREE.Shape(archPts(0, 0, 0.28, 0.3, 0.5))), 2.2), Math.sin(a) * 1.48, dy + 0.1, Math.cos(a) * 1.48, a)); }
-  gold.push(place(domeGeo(1.5), 0, dy + 0.74, 0));
-  gold.push(place(new THREE.SphereGeometry(0.14, 20, 14), 0, dy + 0.74 + 2.36, 0), place(new THREE.SphereGeometry(0.085, 16, 12), 0, dy + 0.74 + 2.6, 0), place(new THREE.ConeGeometry(0.03, 0.5, 10), 0, dy + 0.74 + 2.92, 0));
-  // two corner towers with little gold domes
+  // the podium: two courses with a moulded lip, and an inlaid floor under the arcade
+  box(stone, 9.5, y0 - 0.1, 7.45, 0, (y0 - 0.1) / 2, 0.52); box(white, 9.62, 0.1, 7.57, 0, y0 - 0.05, 0.52, 0.035);
+  floor.push(place(boxUV(new THREE.PlaneGeometry(8.3, 1.35), 1), 0, y0 + 0.004, zF + 0.68, 0, -Math.PI / 2));
+  // the main block
+  box(white, Wm, Hm, Dm, 0, y0 + Hm / 2, 0, 0.03); box(white, Wm + 0.12, 0.3, Dm, 0, y0 + 0.15, -0.06, 0.03); for (const s of [-1, 1]) box(white, Wm / 2 - 0.7, 0.3, 0.12, s * (Wm / 4 + 0.35), y0 + 0.15, zF, 0.03);
+  // the arcade: slim columns carrying pointed arches, either side of a tall portal
+  const AH = 2.85, hs = 1.72, ht = 2.42, xi = 1.12, xo = 4.2, bay = (xo - xi) / 2, aw = bay - 0.22, dA = 0.3;
   for (const s of [-1, 1]) {
-    const tx = s * (Wm / 2 + 0.15), tz = Dm / 2 - 0.6, H = 4.4;
-    white.push(place(boxUV(new RoundedBoxGeometry(1.2, H, 1.2, 2, 0.03)), tx, y0 + H / 2, tz));
-    gold.push(place(new THREE.BoxGeometry(1.26, 0.07, 1.26), tx, y0 + 3.1, tz), place(new THREE.BoxGeometry(1.26, 0.07, 1.26), tx, y0 + H - 0.04, tz));
-    for (let k = 0; k < 4; k++) { const a = (k * Math.PI) / 2; lattice.push(place(scaleUV(new THREE.ShapeGeometry(new THREE.Shape(archPts(0, 0, 0.42, 0.55, 0.85))), 2.2), tx + Math.sin(a) * 0.606, y0 + 3.3, tz + Math.cos(a) * 0.606, a)); }
-    gold.push(place(domeGeo(0.58, 32), tx, y0 + H, tz), place(new THREE.SphereGeometry(0.07, 14, 10), tx, y0 + H + 0.93, tz), place(new THREE.ConeGeometry(0.02, 0.32, 8), tx, y0 + H + 1.13, tz));
+    const cs = [s * (xi + bay / 2), s * (xi + bay * 1.5)].sort((a, b) => a - b), x0 = Math.min(s * xi, s * xo), x1 = Math.max(s * xi, s * xo);
+    const out = [V(x0, hs)]; for (const cx of cs) out.push(...archPts(cx, hs, aw, hs, ht, 14).slice(1, -1)); out.push(V(x1, hs), V(x1, AH), V(x0, AH));
+    white.push(place(slab(new THREE.Shape(out), dA), 0, y0, zA - dA / 2));
+    for (const cx of cs) {
+      gold.push(place(slab(shapeOf([...archPts(cx, hs, aw + 0.12, hs, ht + 0.08, 14).slice(1, -1), ...archPts(cx, hs, aw, hs, ht, 14).slice(1, -1).reverse()]), 0.03), 0, y0, zA + dA / 2));
+      gold.push(place(slab(shapeOf([V(cx - bay / 2 + 0.03, hs + 0.05), V(cx - bay / 2 + 0.055, hs + 0.05), V(cx - bay / 2 + 0.055, AH - 0.095), V(cx + bay / 2 - 0.055, AH - 0.095), V(cx + bay / 2 - 0.055, hs + 0.05), V(cx + bay / 2 - 0.03, hs + 0.05), V(cx + bay / 2 - 0.03, AH - 0.07), V(cx - bay / 2 + 0.03, AH - 0.07)]), 0.018), 0, y0, zA + dA / 2));
+      for (const q of [-1, 1]) { const rx = cx + q * 0.5, ry = y0 + 2.42; carve.push(place(fitUV(new THREE.CircleGeometry(0.13, 8), -0.13, -0.13, 0.26, 0.26), rx, ry, zA + dA / 2 + 0.006)); gold.push(place(new THREE.TorusGeometry(0.135, 0.012, 6, 8), rx, ry, zA + dA / 2 + 0.004, 0, 0, Math.PI / 8)); }
+    }
+    for (const x of [s * (xi + 0.02), s * (xi + bay), s * (xo - 0.08)]) for (const q of [-1, 1]) column(x, y0, zA + q * 0.1, hs - 0.07, 0.062);
+    // the open end of the arcade
+    white.push(place(slab(shapeOf([V(-0.48, hs), ...archPts(0, hs, 0.72, hs, ht - 0.1).slice(1, -1), V(0.48, hs), V(0.48, AH), V(-0.48, AH)]), 0.2), s * (xo - 0.1) - (s > 0 ? 0.1 : -0.1), y0, zF + 0.47, s * Math.PI / 2));
+    // carved frieze and little battlements along its roof
+    strip(carve, xo - xi, 0.22, s * (xi + xo) / 2, y0 + AH + 0.13, zA + 0.216, 0);
+    for (let k = 0; k < 8; k++) white.push(place(merlonGeo(0.1, 0.62), s * (xi + 0.2 + k * 0.4), y0 + AH + 0.27, zA + 0.08));
   }
-  // steps, a short path and a reflecting pool
-  for (let k = 0; k < 3; k++) { const sh = (y0 * (3 - k)) / 4; stone.push(boxUV(place(new THREE.BoxGeometry(2.0, sh, 0.3), 0, sh / 2, 4.25 + 0.15 + k * 0.3), 0.5)); }
-  stone.push(boxUV(place(new THREE.BoxGeometry(1.6, 0.03, 0.5), 0, 0.015, 5.4), 0.5));
-  const pz0 = 5.65, pz1 = 6.85, px = 2.1, rim = 0.14;
-  stone.push(boxUV(place(new THREE.BoxGeometry(2 * px + 2 * rim, 0.22, rim), 0, 0.11, pz0 - rim / 2), 0.5), boxUV(place(new THREE.BoxGeometry(2 * px + 2 * rim, 0.22, rim), 0, 0.11, pz1 + rim / 2), 0.5));
-  for (const s of [-1, 1]) stone.push(boxUV(place(new THREE.BoxGeometry(rim, 0.22, pz1 - pz0), s * (px + rim / 2), 0.11, (pz0 + pz1) / 2), 0.5));
-  g.add(meshOf(merged(white), HM.white), meshOf(merged(gold), M.gold), meshOf(merged(stone), HM.stone), meshOf(merged(lattice), HM.lattice, false), meshOf(merged(doors), HM.goldDoor, false));
-  const water = new THREE.Mesh(new THREE.PlaneGeometry(2 * px, pz1 - pz0), HM.water); water.rotation.x = -Math.PI / 2; water.position.set(0, 0.16, (pz0 + pz1) / 2); water.receiveShadow = true; g.add(water);
-  const jet = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.035, 0.6, 8, 1, true), HM.jet); jet.position.set(0, 0.46, (pz0 + pz1) / 2); g.add(jet);
-  for (const [x, z, h, sd] of [[-2.85, 6.25, 3.4, 11], [2.85, 6.25, 3.75, 12], [-3.1, -3.75, 4.7, 13], [3.1, -3.75, 4.95, 14]]) { const p = buildPalm(h, sd, true); p.position.set(x, 0, z); g.add(p); }
-  const glow = new THREE.PointLight('#ffb468', 0, 10, 2); glow.position.set(0, y0 + 1.5, zA + 0.9); g.add(glow); homeLights.push({ light: glow, base: 7 });
-  g.userData = { top: dy + 0.74 + 3.2, foot: [-4.75, 4.75, -4.05, 7.0] };
+  box(white, 2 * xo + 0.1, 0.28, zA + 0.2 - zF, 0, y0 + AH + 0.14, (zA + 0.2 + zF) / 2, 0.02);
+  for (const y of [0.0, 0.27]) for (const s of [-1, 1]) box(gold, xo - xi, 0.035, 0.05, s * (xi + xo) / 2, y0 + AH + y, zA + 0.21);
+  // the portal: a tall arch framed in tile, stepping back in three gilded orders
+  const PW = 2.4, PH = 3.7, zP = zA + 0.42, pw = 1.5, ps = 1.95, pt = 2.95;
+  white.push(place(slab(shapeOf([V(-PW / 2, 0), ...archPts(0, 0, pw, ps, pt, 18), V(PW / 2, 0), V(PW / 2, PH), V(-PW / 2, PH)]), 0.3), 0, y0, zP - 0.3));
+  white.push(place(slab(shapeOf([V(-PW / 2 + 0.06, 0), ...archPts(0, 0, pw - 0.2, ps - 0.04, pt - 0.14, 18), V(PW / 2 - 0.06, 0), V(PW / 2 - 0.06, PH - 0.05), V(-PW / 2 + 0.06, PH - 0.05)]), 0.32), 0, y0, zP - 0.62));
+  gold.push(place(slab(archBand(0, 0, pw, ps, pt, 0.055), 0.03), 0, y0, zP), place(slab(archBand(0, 0, pw - 0.2, ps - 0.04, pt - 0.14, 0.04), 0.02), 0, y0, zP - 0.3));
+  tile.push(place(slab(shapeOf([V(-1.06, 0.12), V(-0.86, 0.12), V(-0.86, 3.26), V(0.86, 3.26), V(0.86, 0.12), V(1.06, 0.12), V(1.06, 3.5), V(-1.06, 3.5)]), 0.02, 2.4), 0, y0, zP));
+  for (const [a, b] of [[1.06, 3.5], [0.86, 3.26]]) gold.push(place(slab(shapeOf([V(-a - 0.025, 0.1), V(-a, 0.1), V(-a, b), V(a, b), V(a, 0.1), V(a + 0.025, 0.1), V(a + 0.025, b + 0.025), V(-a - 0.025, b + 0.025)]), 0.035), 0, y0, zP));
+  box(white, PW + 0.12, 0.14, 0.86, 0, y0 + PH + 0.05, zP - 0.34, 0.03); box(gold, PW + 0.16, 0.035, 0.9, 0, y0 + PH - 0.03, zP - 0.34);
+  for (let i = -3; i <= 3; i++) white.push(place(merlonGeo(0.12, 0.8), i * 0.36, y0 + PH + 0.11, zP - 0.12));
+  for (const s of [-1, 1]) for (const q of [0.5]) white.push(place(lathe([[0.075, 0], [0.075, PH + 0.1], [0.11, PH + 0.16], [0.11, PH + 0.24], [0.05, PH + 0.3], [0.09, PH + 0.42], [0.07, PH + 0.52], [0.001, PH + 0.62]], 14), s * (PW / 2 + 0.02), y0, zP - 0.02));
+  // the door and the windows behind the arcade
+  const zi = zF + 0.006;
+  doors.push(place(fitUV(new THREE.ShapeGeometry(new THREE.Shape(archPts(0, 0, 1.24, 1.75, 2.4))), -0.62, 0, 1.24, 2.4), 0, y0, zi));
+  gold.push(place(slab(archBand(0, 0, 1.24, 1.75, 2.4, 0.1), 0.05), 0, y0, zF));
+  for (const s of [-1, 1]) gold.push(place(new THREE.TorusGeometry(0.06, 0.011, 8, 20), s * 0.12, y0 + 1.05, zi + 0.03));
+  const win = (cx, face, w = 0.8, b = 0.55, sp = 1.5, tp = 2.05) => { // face: 0 front, ±1 sides, 2 back
+    const parts = [[scaleUV(new THREE.ShapeGeometry(new THREE.Shape(archPts(cx, b, w, sp, tp))), 2.2), lattice], [slab(archBand(cx, b, w, sp, tp, 0.05), 0.05), gold], [slab(archBand(cx, b, w + 0.1, sp, tp + 0.07, 0.09), 0.035), white],
+      [new THREE.BoxGeometry(w + 0.4, 0.07, 0.16).translate(cx, b - 0.035, 0.05), white], [new THREE.BoxGeometry(0.03, tp - b - 0.1, 0.03).translate(cx, (b + tp) / 2 - 0.05, 0.02), gold], [new THREE.BoxGeometry(w, 0.03, 0.03).translate(cx, sp, 0.02), gold]];
+    for (const [geom, list] of parts) { if (face === 0) list.push(place(geom, 0, y0, zi)); else if (face === 2) list.push(place(geom, 0, y0, -zi, Math.PI)); else list.push(place(geom, face * (Wm / 2 + 0.006), y0, 0, face * Math.PI / 2)); }
+  };
+  for (const cx of [-xi - bay / 2, -xi - bay * 1.5 + 0.1, xi + bay / 2, xi + bay * 1.5 - 0.1]) win(cx, 0);
+  for (const cx of [-3, -1.5, 0, 1.5, 3]) win(cx, 2);
+  for (const s of [-1, 1]) for (const z of [-2.05, 1.0]) win(-z * s, s, 0.7);
+  // a latticed balcony box on each side
+  for (const s of [-1, 1]) {
+    const x = s * (Wm / 2 + 0.22), z = -0.55, w = 1.25, d = 0.44, yb = y0 + 0.95, h = 1.15;
+    strip(lattice, w, h, x + s * d / 2, yb + h / 2, z, s * Math.PI / 2, 2.6); for (const q of [-1, 1]) strip(lattice, d, h, x, yb + h / 2, z + q * w / 2, q > 0 ? 0 : Math.PI, 2.6);
+    for (const y of [0, h * 0.4, h]) box(white, d + 0.1, 0.07, w + 0.1, x, yb + y, z);
+    for (const q of [-1, 0, 1]) { box(white, 0.06, h, 0.06, x + s * d / 2, yb + h / 2, z + q * w / 2); white.push(place(new THREE.BoxGeometry(0.4, 0.09, 0.09), x - s * 0.06, yb - 0.16, z + q * w * 0.4, 0, 0, s * 0.6)); }
+    gilt.push(place(new THREE.ConeGeometry(0.72, 0.36, 4, 1).rotateY(Math.PI / 4), x, yb + h + 0.21, z, 0, 0, 0, 0.6, 1, 1.4));
+  }
+  // the roofline: a carved band between gilt lines, stepped battlements, a paved roof
+  const dy = y0 + Hm;
+  for (const [w, x, z, ry] of [[Wm, 0, zF + 0.012, 0], [Wm, 0, -zF - 0.012, Math.PI], [Dm, Wm / 2 + 0.012, 0, Math.PI / 2], [Dm, -Wm / 2 - 0.012, 0, -Math.PI / 2]]) strip(carve, w, 0.3, x, dy - 0.24, z, ry);
+  for (const y of [-0.41, -0.07]) { box(gold, Wm + 0.06, 0.035, Dm + 0.06, 0, dy + y, 0); }
+  box(white, Wm + 0.12, 0.07, Dm + 0.12, 0, dy - 0.01, 0, 0.02);
+  for (let x = -Wm / 2 + 0.16; x <= Wm / 2 - 0.1; x += 0.384) for (const z of [-zF + 0.08, zF - 0.08]) white.push(place(merlonGeo(0.12, 0.85), x, dy + 0.02, z));
+  for (let z = -zF + 0.46; z <= zF - 0.4; z += 0.384) for (const s of [-1, 1]) white.push(place(merlonGeo(0.12, 0.85), s * (Wm / 2 - 0.08), dy + 0.02, z, Math.PI / 2));
+  stone.push(place(boxUV(new THREE.PlaneGeometry(Wm - 0.4, Dm - 0.4), 0.5), 0, dy + 0.03, 0, 0, -Math.PI / 2));
+  // the great dome: a drum of lit windows between colonnettes, a ring of brackets, then the gilded ribs
+  box(white, 3.7, 0.3, 3.7, 0, dy + 0.15, 0, 0.03); const d0 = dy + 0.3, R = 1.5, dh = 0.85;
+  white.push(place(lathe([[R + 0.12, 0], [R + 0.12, 0.08], [R, 0.12], [R, dh - 0.12], [R + 0.08, dh - 0.06], [R + 0.16, dh + 0.02], [R + 0.16, dh + 0.08], [R - 0.2, dh + 0.1]], 72), 0, d0, 0));
+  for (let k = 0; k < 12; k++) {
+    const a = (k / 12) * Math.PI * 2, b = a + Math.PI / 12, sx = Math.sin(a), cz = Math.cos(a);
+    lattice.push(place(scaleUV(new THREE.ShapeGeometry(new THREE.Shape(archPts(0, 0, 0.36, 0.36, 0.56))), 2.4), sx * (R + 0.012), d0 + 0.15, cz * (R + 0.012), a)); gold.push(place(slab(new THREE.Shape([...archPts(0, 0, 0.43, 0.36, 0.605, 5), ...archPts(0, 0, 0.36, 0.36, 0.56, 5).reverse()]), 0.03), sx * R, d0 + 0.15, cz * R, a));
+    white.push(place(new THREE.CylinderGeometry(0.035, 0.035, dh - 0.24, 10), Math.sin(b) * (R + 0.03), d0 + dh / 2 - 0.01, Math.cos(b) * (R + 0.03)));
+  }
+  for (let k = 0; k < 48; k++) { const a = (k / 48) * Math.PI * 2; white.push(place(new THREE.ConeGeometry(0.055, 0.12, 4), Math.sin(a) * (R + 0.07), d0 + dh - 0.12, Math.cos(a) * (R + 0.07), a, Math.PI)); }
+  gold.push(place(new THREE.TorusGeometry(R + 0.12, 0.03, 8, 72), 0, d0 + dh + 0.1, 0, 0, Math.PI / 2));
+  const yd = d0 + dh + 0.1; gilt.push(place(ribbedDome(R - 0.02, 24), 0, yd, 0));
+  const finial = (x, y, z, k) => { gold.push(place(lathe([[0.16, 0], [0.12, 0.05], [0.04, 0.1], [0.04, 0.14], [0.14, 0.24], [0.14, 0.32], [0.035, 0.42], [0.035, 0.47], [0.09, 0.54], [0.09, 0.6], [0.025, 0.68], [0.05, 0.74], [0.012, 0.84], [0.004, 1.15]].map(([r, h]) => [r * k, h * k]), 18), x, y, z)); };
+  finial(0, yd + 1.53 * R - 0.09, 0, 1);
+  // corner towers, each with an open pavilion on top and a lamp hanging in it
+  for (const s of [-1, 1]) {
+    const tx = s * (Wm / 2 + 0.12), tz = zF - 0.62, H = 3.75, w = 1.2;
+    box(white, w, H, w, tx, y0 + H / 2, tz, 0.025); box(white, w + 0.14, 0.3, w + 0.14, tx, y0 + 0.15, tz, 0.03); box(white, w + 0.16, 0.1, w + 0.16, tx, y0 + H, tz, 0.03); box(gold, w + 0.06, 0.035, w + 0.06, tx, y0 + H - 0.09, tz);
+    for (let k = 0; k < 4; k++) {
+      const a = (k * Math.PI) / 2, sx = Math.sin(a), cz = Math.cos(a);
+      if (k !== (s > 0 ? 3 : 1)) { lattice.push(place(scaleUV(new THREE.ShapeGeometry(new THREE.Shape(archPts(0, 0, 0.4, 0.62, 0.9))), 2.2), tx + sx * 0.606, y0 + 1.9, tz + cz * 0.606, a)); gold.push(place(slab(archBand(0, 0, 0.4, 0.62, 0.9, 0.045), 0.035), tx + sx * 0.6, y0 + 1.9, tz + cz * 0.6, a)); }
+      strip(carve, w, 0.24, tx + sx * 0.606, y0 + H - 0.24, tz + cz * 0.606, a);
+      white.push(place(slab(shapeOf([V(-0.5, 0.42), ...archPts(0, 0.42, 0.74, 0.42, 0.8).slice(1, -1), V(0.5, 0.42), V(0.5, 0.98), V(-0.5, 0.98)]), 0.1), tx + sx * 0.4, y0 + H + 0.05, tz + cz * 0.4, a));
+      column(tx + (sx + cz) * 0.44, y0 + H + 0.05, tz + (cz - sx) * 0.44, 0.39, 0.036);
+    }
+    box(white, w + 0.02, 0.08, w + 0.02, tx, y0 + H + 1.07, tz, 0.02); gold.push(place(new THREE.TorusGeometry(0.5, 0.02, 5, 32), tx, y0 + H + 1.12, tz, 0, Math.PI / 2));
+    gilt.push(place(ribbedDome(0.46, 16), tx, y0 + H + 1.12, tz)); finial(tx, y0 + H + 1.12 + 0.46 * 1.53 - 0.03, tz, 0.5);
+    lamp.push(place(new THREE.SphereGeometry(0.06, 14, 10), tx, y0 + H + 0.6, tz, 0, 0, 0, 1, 1.4)); gold.push(place(new THREE.CylinderGeometry(0.006, 0.006, 0.3, 5), tx, y0 + H + 0.86, tz));
+  }
+  // broad steps between low walls that carry lamps
+  for (let k = 0; k < 4; k++) { const sh = (y0 * (4 - k)) / 5; box(stone, 2.3, sh, 0.26, 0, sh / 2, 4.31 + 0.13 + k * 0.25); }
+  for (const s of [-1, 1]) {
+    box(white, 0.3, y0 + 0.12, 1.12, s * 1.3, (y0 + 0.12) / 2, 4.82, 0.03);
+    gold.push(place(lathe([[0.1, 0], [0.1, 0.04], [0.03, 0.08], [0.03, 0.6], [0.08, 0.66]], 14), s * 1.3, y0 + 0.12, 5.18), place(new THREE.ConeGeometry(0.13, 0.14, 8), s * 1.3, y0 + 1.1, 5.18)); lamp.push(place(new THREE.CylinderGeometry(0.075, 0.06, 0.25, 8), s * 1.3, y0 + 0.9, 5.18));
+    gold.push(place(new THREE.CylinderGeometry(0.008, 0.008, 0.6, 5), s * (xi + bay / 2), y0 + 2.5, zF + 0.55)); lamp.push(place(new THREE.SphereGeometry(0.1, 14, 10), s * (xi + bay / 2), y0 + 2.15, zF + 0.55, 0, 0, 0, 1, 1.4));
+    // clipped hedges and round shrubs along the podium
+    for (let k = 0; k < 5; k++) hedge.push(place(leafBall(0.27, k + s * 9), s * (1.85 + k * 0.62), 0.22, 4.56, k));
+  }
+  // the forecourt: paving, a rimmed pool and a fountain bowl
+  const pz0 = 5.72, pz1 = 6.82, px = 2.1, rim = 0.16, pc = (pz0 + pz1) / 2;
+  floor.push(place(boxUV(new THREE.PlaneGeometry(2 * px + 2.4, 1.8), 1), 0, 0.03, pc - 0.12, 0, -Math.PI / 2)); box(stone, 2 * px + 2.46, 0.05, 1.86, 0, 0.0, pc - 0.12);
+  for (const z of [pz0 - rim / 2, pz1 + rim / 2]) box(white, 2 * px + 2 * rim, 0.26, rim, 0, 0.13, z, 0.035); for (const s of [-1, 1]) box(white, rim, 0.26, pz1 - pz0, s * (px + rim / 2), 0.13, pc, 0.035);
+  for (const [z, ry] of [[pz0 - rim - 0.005, Math.PI], [pz1 + rim + 0.005, 0]]) strip(tile, 2 * px + 0.2, 0.12, 0, 0.12, z, ry);
+  white.push(place(lathe([[0.2, 0], [0.12, 0.08], [0.06, 0.2], [0.07, 0.3], [0.2, 0.36], [0.38, 0.44], [0.4, 0.48], [0.36, 0.47], [0.1, 0.4], [0.001, 0.4]], 32), 0, 0.12, pc));
+  for (const [list, m, cast] of [[white, HM.white], [gold, M.gold], [gilt, HM.gilt], [stone, HM.stone], [floor, HM.inlay, false], [carve, HM.carve, false], [tile, HM.tile, false], [lattice, HM.lattice, false], [doors, HM.goldDoor, false], [lamp, HM.lamp, false], [hedge, HM.hedge]]) g.add(meshOf(merged(list), m, cast !== false));
+  const water = new THREE.Mesh(new THREE.PlaneGeometry(2 * px, pz1 - pz0), HM.water); water.rotation.x = -Math.PI / 2; water.position.set(0, 0.19, pc); water.receiveShadow = true; g.add(water);
+  const bowl = new THREE.Mesh(new THREE.CircleGeometry(0.35, 28), HM.water); bowl.rotation.x = -Math.PI / 2; bowl.position.set(0, 0.575, pc); g.add(bowl);
+  const jet = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.03, 0.45, 8, 1, true), HM.jet); jet.position.set(0, 0.8, pc); g.add(jet);
+  for (const [x, z, h, sd] of [[-2.95, 6.25, 3.4, 11], [2.95, 6.25, 3.75, 12], [-3.1, -3.75, 4.7, 13], [3.1, -3.75, 4.95, 14]]) { const p = buildPalm(h, sd, true); p.position.set(x, 0, z); g.add(p); }
+  const glow = new THREE.PointLight('#ffb468', 0, 11, 2); glow.position.set(0, y0 + 1.7, zP + 0.9); g.add(glow); homeLights.push({ light: glow, base: 8 });
+  g.userData = { top: yd + 1.53 * R + 1.0, foot: [-4.75, 4.75, -4.05, 7.0] };
   return g;
+}
+function leafBall(r, seed) { // a clipped shrub: a ball roughened into leaves
+  const geo = new THREE.IcosahedronGeometry(r, 4), p = geo.attributes.position;
+  for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i), k = 1 + 0.1 * sn(x * 26 + seed * 3, z * 26 + y * 19) + 0.05 * sn(x * 60 + y * 41, z * 60 + seed); p.setXYZ(i, x * k, y * k * 0.95, z * k); }
+  geo.computeVertexNormals(); return geo;
 }
 
 // ---------------------------------------------------------------- scenery for each place

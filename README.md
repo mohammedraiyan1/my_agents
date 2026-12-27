@@ -29,7 +29,7 @@ These cards are redrawn from [`data/colony.json`](data/colony.json) every time t
 
 <img src="assets/readme/hero.jpg" width="49%" alt="The NexHire majlis in the afternoon: sheikhs on a patterned carpet before a red-walled tent, a camel resting nearby, and beyond them the white rails, grandstand and timing tower of the camel racing track"> <img src="assets/readme/sheikhs.jpg" width="49%" alt="Close-up of sheikhs in thobes, bishts and ghutras inside the majlis, a brass dallah coffee pot on the carpet behind them">
 
-- **Homes are repos.** Each repo gets a black goat-hair tent. As agents work in it, it grows: a **majlis** at 5 agent sessions, a **fort** at 20, a **palace** at 60.
+- **Homes are repos.** Each repo gets a black goat-hair tent. As agents work in it, it grows: a **majlis** at 5 agent sessions, a **fort** at 20, a **palace** at 60. The fort is hand-laid mud that leans and stains under its rain spouts, with a wind tower and a courtyard. The palace is white plaster and blue tile under a ribbed gold dome, with a pool and fountain out front.
 - **Sheikhs are agent sessions.** Each one shows what its agent is doing:
   - 🟢 working, at a laptop
   - 🟡 waiting for you, and waving
@@ -91,7 +91,7 @@ The refresh can only see public repos with the default token. To include private
 
 ## Contributing
 
-PRs and ideas are very welcome. There's lots to build: new places, new animals, the fort and palace models, and mobile controls. See [CONTRIBUTING.md](CONTRIBUTING.md). Good first issues are labelled [`good first issue`](https://github.com/mohammedraiyan1/my_agents/labels/good%20first%20issue).
+PRs and ideas are very welcome. There's lots to build: new places, new animals, new kinds of home, and mobile controls. See [CONTRIBUTING.md](CONTRIBUTING.md). Good first issues are labelled [`good first issue`](https://github.com/mohammedraiyan1/my_agents/labels/good%20first%20issue).
 
 ```
 app.js                 the whole 3D world (three.js): terrain, homes, sheikhs, animals, sky

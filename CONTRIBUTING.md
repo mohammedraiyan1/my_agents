@@ -26,7 +26,7 @@ The page reads `data/colony.json`, so you don't need any agents of your own to w
 ## Good things to work on
 
 - New places, built on real elevation data (`scripts/fetch-dem.mjs` downloads it)
-- Fort and palace homes for busy repos
+- A home beyond the palace, for the very busiest repos
 - Weather: heat shimmer, flash floods in the wadi
 - Mobile and touch controls
 - Performance on low-end laptops
