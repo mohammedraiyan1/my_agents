@@ -27,7 +27,7 @@ The page reads `data/colony.json`, so you don't need any agents of your own to w
 
 - New places, built on real elevation data (`scripts/fetch-dem.mjs` downloads it)
 - Fort and palace homes for busy repos
-- Weather: sandstorms, heat shimmer, rain in the wadi
+- Weather: heat shimmer, flash floods in the wadi
 - Mobile and touch controls
 - Performance on low-end laptops
 - More README widgets

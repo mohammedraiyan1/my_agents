@@ -432,6 +432,12 @@ const U = {
   uPathN: { value: 0 },
   uTrack: { value: new THREE.Vector4(0, 0, 1, 1) }, // the race track: world centre x and z, half the straight, radius of the bends
   uTrackB: { value: new THREE.Vector4(1, 0, 0, 0) }, // its half width; w is 1 where there is one
+  uWetK: { value: new THREE.Vector2() }, // how wet the rain has made things, and how hard it is falling
+  uRoof: { value: null }, // the height of the highest roof over each spot in the village
+  uRoofR: { value: new THREE.Vector4(0, 0, 0, -1e5) }, // where that map lies: corner x z, 1 over its size, the height it counts from
+  uCloud: { value: 0 }, uCloudC: { value: new THREE.Color() }, // overcast
+  uFlash: { value: new THREE.Vector4(1, 0, 0, 0) }, // lightning: the way it lies x z, how bright, its shape
+  uStarK: { value: 1 },
 };
 
 // ---------------------------------------------------------------- GLSL
@@ -443,7 +449,15 @@ uniform sampler2D uHeightTex;
 uniform vec4 uHeightRect;
 uniform vec3 uKeyDir;
 uniform int uHfSteps;
+uniform vec2 uWetK;
+uniform sampler2D uRoof;
+uniform vec4 uRoofR;
 varying vec3 vWPos;
+float openSky(vec3 p) { // 1 in the open, 0 under a roof
+  vec2 uv = (p.xz - uRoofR.xy) * uRoofR.z; float k = 0.16 * uRoofR.z, y = p.y + 0.25 - uRoofR.w;
+  if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return 1.0;
+  return 0.25 * (step(texture2D(uRoof, uv + vec2(k, k)).r, y) + step(texture2D(uRoof, uv + vec2(-k, k)).r, y) + step(texture2D(uRoof, uv + vec2(k, -k)).r, y) + step(texture2D(uRoof, uv - vec2(k, k)).r, y));
+}
 float terrainShadow(vec3 wp) {
   vec3 L = normalize(uKeyDir);
   if (L.y <= 0.003) return 1.0;
@@ -495,6 +509,7 @@ uniform vec4 uPaths[64];
 uniform int uPathN;
 uniform vec4 uTrack;
 uniform vec4 uTrackB;
+uniform float uTime;
 varying float vTone;
 vec3 hash33(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.xxy + p.yxx) * p.zyx); }
 float hash12(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
@@ -688,6 +703,25 @@ if (uWet.y > 0.0) {
   diffuseColor.rgb *= 1.0 - 0.42 * wet;
   roughnessFactor = mix(roughnessFactor, 0.32, wet);
 }
+if (uWetK.x > 0.0) { // rain: the sand goes dark, and water stands in the flat places
+  float ow = uWetK.x * openSky(vWPos + vec3(vn2(vWPos.xz * 2.7) - 0.5, 0.0, vn2(vWPos.zx * 2.7 + 5.0) - 0.5) * 0.7), pn = vn2(vWPos.xz * 0.16 + 11.0) * 0.55 + vn2(vWPos.xz * 0.55 + 3.0) * 0.32 + vn2(vWPos.xz * 2.1) * 0.13;
+  float pud = smoothstep(0.0, 0.16, pn - mix(0.95, 0.585, ow)) * smoothstep(0.955, 0.992, sandGeoNW.y) * ow;
+  float damp = ow * (0.8 + 0.2 * smoothstep(0.3, 0.6, pn));
+  diffuseColor.rgb *= mix(vec3(1.0), vec3(0.52, 0.48, 0.45), damp);
+  roughnessFactor = mix(roughnessFactor, 0.52, damp * 0.8);
+  pud *= mix(1.0, 0.45, smoothstep(30.0, 140.0, camDist)); // far off, the wet sand between them breaks the shine up
+  if (pud > 0.0) {
+    vec2 rip = vec2(0.0); float rk = uWetK.y * (1.0 - smoothstep(9.0, 24.0, camDist));
+    if (rk > 0.0) for (int i = 0; i < 2; i++) { // rings where the drops land
+      vec2 gp = vWPos.xz * 3.1 + float(i) * 7.7, id = floor(gp), f = fract(gp); float h = hash12(id + float(i) * 31.0), tt = uTime * 1.3 + h * 9.0, ph = fract(tt);
+      vec2 c = 0.3 + 0.4 * hash22(id + floor(tt) * 3.7), d = f - c; float l = length(d) + 1e-4, w = (l - ph * 0.42) * 30.0;
+      rip += (d / l) * sin(w) * exp(-w * w * 0.12) * (1.0 - ph) * smoothstep(0.5, 0.35, l);
+    }
+    sandNW = normalize(mix(sandNW, normalize(vec3(rip.x * 0.32 * rk, 1.0, rip.y * 0.32 * rk)), pud));
+    normal = normalize((viewMatrix * vec4(sandNW, 0.0)).xyz);
+    diffuseColor.rgb *= 1.0 - 0.42 * pud; roughnessFactor = mix(roughnessFactor, 0.07, pud);
+  }
+}
 `;
 // Glints off single grains, and a soft rim at grazing angles.
 const TERRAIN_SPARKLE = /* glsl */ `
@@ -739,6 +773,9 @@ uniform float uEnvPass;
 uniform vec3 uBandN;
 uniform vec3 uBelt;
 uniform float uTime;
+uniform float uCloud;
+uniform vec3 uCloudC;
+uniform vec4 uFlash;
 varying vec3 vDir;
 float h13(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
 float vnoise(vec3 x) {
@@ -746,6 +783,7 @@ float vnoise(vec3 x) {
   return mix(mix(mix(h13(i), h13(i + vec3(1.0, 0.0, 0.0)), f.x), mix(h13(i + vec3(0.0, 1.0, 0.0)), h13(i + vec3(1.0, 1.0, 0.0)), f.x), f.y),
              mix(mix(h13(i + vec3(0.0, 0.0, 1.0)), h13(i + vec3(1.0, 0.0, 1.0)), f.x), mix(h13(i + vec3(0.0, 1.0, 1.0)), h13(i + vec3(1.0, 1.0, 1.0)), f.x), f.y), f.z);
 }
+float jag(float y, float s) { float i = floor(y); return mix(h13(vec3(i, s, 2.0)), h13(vec3(i + 1.0, s, 2.0)), y - i) - 0.5; } // a crooked line
 float fbm(vec3 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { s += a * vnoise(p); p = p * 2.03 + 1.7; a *= 0.5; } return s; }
 // A high, thin layer: cirrus streaks drawn out by the wind, and a few small puffs. Mostly clear, as a
 // desert sky is; they catch the colour of the low sun and go dark grey-blue under the moon.
@@ -791,25 +829,51 @@ void main() {
       col += vec3(0.55, 0.62, 0.8) * (pow(max(mm, 0.0), 900.0) * 0.25 + pow(max(mm, 0.0), 40.0) * 0.035) * uMoonVis * mix(0.15, 1.0, uNight);
     }
   }
+  if (uCloud > 0.0) { // a low, heavy sky, lit from inside when lightning strikes
+    vec2 cp = d.xz / (hh + 0.14);
+    float c1 = fbm(vec3(cp * 0.8 + vec2(uTime * 0.02, uTime * 0.008), 3.0)), c2 = fbm(vec3(cp * 2.3 - uTime * 0.012, 9.0));
+    vec3 oc = uCloudC * (0.42 + 0.95 * smoothstep(0.25, 0.75, c1 * 0.65 + c2 * 0.35) + 0.3 * exp(-hh * 9.0));
+    if (uFlash.z > 0.0 && uEnvPass < 0.5) {
+      vec2 dn = normalize(d.xz + 1e-5); float cs = dot(dn, uFlash.xy), sn = dn.x * uFlash.y - dn.y * uFlash.x;
+      oc += vec3(0.66, 0.76, 1.0) * uFlash.z * (0.12 + 1.5 * pow(max(cs, 0.0), 22.0) * c1) * exp(-hh * 1.6);
+      if (cs > 0.8 && h > -0.05 && h < 0.4) {
+        float y = h * 10.0, s = uFlash.w * 57.0;
+        float px = 0.075 * jag(y * 0.9, s) + 0.036 * jag(y * 3.3, s + 4.0) + 0.013 * jag(y * 11.0, s + 8.0) + 0.004 * jag(y * 37.0, s + 9.0);
+        float fork = 0.12 + 0.16 * fract(s), p2 = px + (fork - h) * (fract(s * 3.3) > 0.5 ? 0.55 : -0.55) + 0.03 * jag(y * 5.0, s + 12.0) + 0.01 * jag(y * 17.0, s + 13.0);
+        float b = 0.0009 / (abs(sn - px) + 0.0004) + (h < fork ? 0.00042 / (abs(sn - p2) + 0.0005) : 0.0);
+        oc += vec3(0.78, 0.86, 1.0) * (b * b * 5.0 + b * 0.5) * uFlash.z * smoothstep(0.4, 0.33, h);
+      }
+    }
+    col = mix(col, oc, uCloud);
+  }
   if (uEnvPass > 0.5 && h < 0.0) col = mix(col, uGround, smoothstep(0.0, -0.2, h));
   gl_FragColor = vec4(col, 1.0);
 }
 `;
 
+const WET_GLSL = /* glsl */ `
+if (uWetK.x > 0.0) { // rained on: whatever faces the sky goes darker and glossier
+  float wk = uWetK.x * smoothstep(-0.3, 0.6, (vec4(normal, 0.0) * viewMatrix).y) * openSky(vWPos);
+  diffuseColor.rgb *= 1.0 - 0.34 * wk;
+  roughnessFactor = mix(roughnessFactor, min(roughnessFactor, 0.36), wk * 0.75);
+}
+`;
 function patchShadow(m) {
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uHeightTex = U.uHeightTex;
     sh.uniforms.uHeightRect = U.uHeightRect;
     sh.uniforms.uKeyDir = U.uKeyDir; sh.uniforms.uHfSteps = U.uHfSteps; sh.uniforms.uLampPos = U.uLampPos; sh.uniforms.uLampCol = U.uLampCol;
+    sh.uniforms.uWetK = U.uWetK; sh.uniforms.uRoof = U.uRoof; sh.uniforms.uRoofR = U.uRoofR;
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vWPos;')
       .replace('#include <project_vertex>', '#include <project_vertex>\n\tvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;');
     sh.fragmentShader = sh.fragmentShader
       .replace('#include <common>', '#include <common>\n' + SHADOW_GLSL)
+      .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n' + WET_GLSL)
       .replace('#include <lights_fragment_begin>', 'float hfShadow = terrainShadow(vWPos);\n' + LB_FULL);
     if (!LB_PATCHED) sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_end>', LIGHTS_END_FALLBACK);
   };
-  m.customProgramCacheKey = () => 'hf-shadow-v2';
+  m.customProgramCacheKey = () => 'hf-shadow-v3';
   return m;
 }
 const mat = (params, physical = true) => patchShadow(physical ? new THREE.MeshPhysicalMaterial(params) : new THREE.MeshStandardMaterial(params));
@@ -817,7 +881,7 @@ const mat = (params, physical = true) => patchShadow(physical ? new THREE.MeshPh
 function makeTerrainMaterial() {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.94, metalness: 0 });
   m.onBeforeCompile = (sh) => {
-    for (const k of ['uHeightTex', 'uHeightRect', 'uKeyDir', 'uHfSteps', 'uLampPos', 'uLampCol', 'uKeyCol', 'uSunDir', 'uSunGlow', 'uSandA', 'uSandB', 'uSparkle', 'uRipple', 'uRock', 'uRockA', 'uRockB', 'uWet', 'uPaths', 'uPathN', 'uTrack', 'uTrackB']) sh.uniforms[k] = U[k];
+    for (const k of ['uHeightTex', 'uHeightRect', 'uKeyDir', 'uHfSteps', 'uLampPos', 'uLampCol', 'uKeyCol', 'uSunDir', 'uSunGlow', 'uSandA', 'uSandB', 'uSparkle', 'uRipple', 'uRock', 'uRockA', 'uRockB', 'uWet', 'uPaths', 'uPathN', 'uTrack', 'uTrackB', 'uWetK', 'uRoof', 'uRoofR', 'uTime']) sh.uniforms[k] = U[k];
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute float aTone;\nvarying float vTone;\nvarying vec3 vWPos;')
       .replace('#include <project_vertex>', '#include <project_vertex>\n\tvTone = aTone;\n#ifdef USE_INSTANCING\n\tvWPos = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;\n#else\n\tvWPos = (modelMatrix * vec4(transformed, 1.0)).xyz;\n#endif');
@@ -830,7 +894,7 @@ function makeTerrainMaterial() {
       .replace('#include <fog_fragment>', TERRAIN_FOG);
     if (!LB_PATCHED) sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_end>', LIGHTS_END_FALLBACK);
   };
-  m.customProgramCacheKey = () => 'terrain-v6';
+  m.customProgramCacheKey = () => 'terrain-v7';
   return m;
 }
 
@@ -2928,8 +2992,10 @@ function applyTime() {
   const night = smooth(-3, -12, elD);
   renderer.toneMappingExposure = 1.0 + 0.6 * night;
   U.uSparkle.value = (1 - 0.85 * night) * (PL.sparkle ?? 1);
-  hemi.intensity = 0.45 * night;
-  const lamp = smooth(3, -3, elD);
+  WX.hemi = hemi.intensity = 0.45 * night;
+  U.uStarK.value = 1; U.uCloud.value = 0;
+  if (wxAny() || WX.near > 0 || WX.fx.wet > 0) weatherLight();
+  const lamp = Math.max(smooth(3, -3, elD), 0.8 * Math.max(WX.fx.rain, WX.fx.storm)); // the lamps are lit when it gets dark, whatever the hour
   for (const L of lanterns) { L.baseE = 0.1 + 4.5 * lamp; L.baseI = 3.4 * lamp; }
   if (fireGlow) fireGlow.userData.base = 6 * lamp;
   homeLamp = lamp;
@@ -2942,7 +3008,7 @@ function applyTime() {
   envDirty = true;
   const hh = Math.floor(timeH) % 24, mm = Math.floor((timeH % 1) * 60);
   $('clock').textContent = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
-  $('phase').textContent = phaseLabel(elD, timeH);
+  $('phase').textContent = phaseLabel(elD, timeH) + (!film && WX_LABEL[WX.kind] ? ' · ' + WX_LABEL[WX.kind] : '');
 }
 function regenEnv() {
   U.uSunDisk.value = 0; U.uEnvPass.value = 1;
@@ -3265,8 +3331,8 @@ function strollUpdate(b, dt, P) {
   const sp = b.spot; if (!sp || !b.home) return 0;
   const W = b.wk || (b.wk = { st: 'rest', until: T + 4 + rnd() * 18, tx: sp.x, tz: sp.z, ph: rnd(), w: 0, yaw: sp.ry });
   const r = b.root.position, busy = BUSY_MODES.has(b.mode), away = Math.hypot(r.x - sp.x, r.z - sp.z) > 0.04;
-  if (b.status !== 'idle' && W.st !== 'rest') W.st = 'home';
-  if (W.st === 'rest' && b.status === 'idle' && !busy && T > W.until) { // somewhere a few steps out in front, that nobody else has
+  if ((b.status !== 'idle' || WX.shelter) && W.st !== 'rest') W.st = 'home'; // back to work, or in under the awning
+  if (W.st === 'rest' && b.status === 'idle' && !busy && !WX.shelter && T > W.until) { // somewhere a few steps out in front, that nobody else has
     W.until = T + 3 + rnd() * 5;
     for (let k = 0; k < 10; k++) {
       const tx = sp.x + (rnd() - 0.5) * 4.5, tz = sp.fz + 1.2 + rnd() * 2.6;
@@ -3275,7 +3341,7 @@ function strollUpdate(b, dt, P) {
   }
   let goX = null, goZ = null, v = 0.48;
   if (W.st === 'out') { goX = W.tx; goZ = W.tz; }
-  else if (W.st === 'back' || W.st === 'home') { goX = sp.x; goZ = sp.z; if (W.st === 'home') v = 0.75; }
+  else if (W.st === 'back' || W.st === 'home') { goX = sp.x; goZ = sp.z; if (W.st === 'home') v = WX.shelter ? 1.05 : 0.75; }
   else if (W.st === 'pause' && T > W.until) { W.st = 'back'; W.best = 1e9; W.stuckT = 0; }
   let moving = 0, wantYaw = W.st === 'rest' ? sp.ry : W.yaw;
   if (goX !== null && !busy) {
@@ -3356,7 +3422,9 @@ function updateBot(b, dt) {
     const o = rnd() < 0.5 ? nearestBot(b, 4) : null;
     b.lookY = o ? o.yaw : rnd() < 0.4 ? 0 : (rnd() - 0.5) * 0.9; b.nextLook = T + 2 + rnd() * 4;
   }
-  const P = computePose(b), c = b.cur, sway = strollUpdate(b, dt, P);
+  const P = computePose(b);
+  if (WX.fx.storm > 0.35 && !BUSY_MODES.has(b.mode)) { P.eye = 'squint'; P.brow = Math.min(P.brow, -0.2); P.hx += 0.14 * WX.fx.storm; } // head down, eyes narrowed against the sand
+  const c = b.cur, sway = strollUpdate(b, dt, P);
   const busy = BUSY_MODES.has(b.mode), kH = 1 - Math.exp(-dt * (busy ? 30 : 4.5)), kA = 1 - Math.exp(-dt * (busy ? 18 : 9)), kF = 1 - Math.exp(-dt * 20);
   c.hx += (P.hx - c.hx) * kH; c.hy += (P.hy - c.hy) * kH; c.hz += (P.hz - c.hz) * kH;
   c.Lx += (P.Lx - c.Lx) * kA; c.Ly += (P.Ly - c.Ly) * kA; c.Lz += (P.Lz - c.Lz) * kA;
@@ -3599,7 +3667,7 @@ function buildBrazier() {
   for (let k = 0; k < 4; k++) {
     const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: flameMap, color: new THREE.Color(3.2, 2.3, 1.5), blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false }));
     sp.center.set(0.5, 0.02); sp.position.set((k - 1.5) * 0.055, 0.31, (k % 2 - 0.5) * 0.06);
-    g.add(sp); flames.push({ sp, w: k % 3 ? 0.17 : 0.12, h: k % 3 ? 0.34 : 0.22, ph: k * 2.9 + Math.random() * 9 });
+    g.add(sp); flames.push({ sp, w: k % 3 ? 0.17 : 0.12, h: k % 3 ? 0.34 : 0.22, cov: true, ph: k * 2.9 + Math.random() * 9 });
   }
   const fire = new THREE.PointLight('#ff8f42', 0, 9, 2); fire.position.set(0, 0.62, 0); fire.visible = false; g.add(fire); homeLights.push({ light: fire, base: 6.5, flicker: true });
   g.userData.fire = [0, 0.4, 0];
@@ -4429,6 +4497,10 @@ function legPose(S, G, i, u, out) {
   return out;
 }
 const LEGO = { up: 0, lo: 0 };
+function quadTo(a, mode) { // change what it's doing, easing over from how it stands now
+  const B = a.B; a.mode = mode;
+  a.was = film ? null : { y: B.body.position.y, n: B.neck.rotation.x, up: B.up.map((o) => o.rotation.x), lo: B.lo.map((o) => o.rotation.x), k: 0 };
+}
 function poseQuad(a, dt) {
   const { S, B } = a;
   a.t += dt;
@@ -4436,7 +4508,7 @@ function poseQuad(a, dt) {
   const up = [0, 0, 0, 0], lo = [0, 0, 0, 0];
   let roll = 0, pitch = 0;
   if (a.mode === 'walk') {
-    a.ph += (dt * Math.PI * 2 * (a.speed || 0)) / (S.stride * (a.sc || 1)); // the path moves it speed × LIFE_K a second and a stride is stride × LIFE_K long, so the hooves don't skate
+    a.ph += (dt * Math.PI * 2 * (a.speed || 0) * (a.path ? a.slow ?? 1 : 1)) / (S.stride * (a.sc || 1)); // the path moves it speed × LIFE_K a second and a stride is stride × LIFE_K long, so the hooves don't skate
     const G = S.G || (S.G = gaitGeom(S)), c = a.ph / (Math.PI * 2);
     for (let i = 0; i < 4; i++) { legPose(S, G, i, frac(c + S.gait[i]), LEGO); up[i] = LEGO.up; lo[i] = LEGO.lo; }
     bodyY = S.bodyY - G.drop + S.bob * 0.5 * Math.cos(a.ph * 2); // up as the legs pass under, down as the hooves land
@@ -4465,6 +4537,12 @@ function poseQuad(a, dt) {
   B.head.rotation.x = headX - neckX * 0.4;
   B.tail.rotation.set(0.1 + 0.05 * Math.sin(a.t * 1.1), 0, 0.22 * Math.sin(a.t * 1.6 + a.seed) * (0.5 + 0.5 * sn(a.t * 0.3, a.seed)));
   for (let i = 0; i < 4; i++) { B.up[i].rotation.x = up[i]; B.lo[i].rotation.x = lo[i]; }
+  if (a.was) {
+    const w = a.was, k = easeInOut(Math.min(1, (w.k += dt / 1.8)));
+    B.body.position.y = lerp(w.y, B.body.position.y, k); B.neck.rotation.x = lerp(w.n, B.neck.rotation.x, k);
+    for (let i = 0; i < 4; i++) { B.up[i].rotation.x = lerp(w.up[i], up[i], k); B.lo[i].rotation.x = lerp(w.lo[i], lo[i], k); }
+    if (w.k >= 1) a.was = null;
+  }
 }
 
 // ---- paths for things that walk: closed loops, walked at a steady pace
@@ -4840,7 +4918,7 @@ function updateDust(dt) {
   }
   D.points.geometry.attributes.position.needsUpdate = true;
   const m = D.points.material.uniforms, night = U.uNight.value;
-  m.uOpacity.value = (0.2 + 0.8 * windGust) * (1 - 0.75 * night) * (PL.ground === 'wadi' ? 0.55 : 1);
+  m.uOpacity.value = (0.2 + 0.8 * windGust) * (1 - WX.fx.wet) * (1 - 0.8 * WX.fx.fog) * (1 - 0.75 * night) * (PL.ground === 'wadi' ? 0.55 : 1);
   sandC.set(PL.sand[1]).multiplyScalar(lerp(lerp(0.16, 1.05, smooth(-4, 5, Math.asin(clamp(sunDir.y, -1, 1)) / D2R)), 0.05, night)); // airborne sand has only the light that falls on it: it dims as the sun goes, not after
   m.uColor.value.copy(sandC);
   m.uPix.value = (renderer.domElement.height / 2) / Math.tan((camera.fov * Math.PI) / 360);
@@ -5240,16 +5318,18 @@ function updateRace(R, dt) {
   for (const a of R.camels) mean += a.u;
   mean /= R.camels.length;
   const near = Math.hypot(TRACK.s - camL.x, TRACK.q - camL.z) < 320;
+  const slow = wxPace(R, dt * 0.6, WX.fx.rain > 0.35 || Math.max(WX.fx.storm, film ? 0 : WX.near) > 0.45 ? 0 : 1), gait = slow > 0.45 ? 'run' : slow > 0.04 ? 'walk' : 'stand'; // the race is called off till it passes
   for (const a of R.camels) {
-    const want = R.speed * (1 + 0.07 * sn(T * 0.08, a.seed) + 0.03 * sn(T * 0.37, a.seed + 5)) + 0.06 * (mean - a.u);
-    a.v += (want - a.v) * Math.min(1, dt * 0.7);
+    if (a.mode !== gait) quadTo(a, gait);
+    const want = slow * R.speed * (1 + 0.07 * sn(T * 0.08, a.seed) + 0.03 * sn(T * 0.37, a.seed + 5)) + 0.06 * (mean - a.u) * slow;
+    a.v += (want - a.v) * Math.min(1, dt * (slow < 1 ? 2.5 : 0.7)); if (!slow) a.v = 0;
     a.speed = a.v; a.u += a.v * LIFE_K * dt;
     pathAt(R.P, a.u, raceTmp);
     const lane = a.lane + 0.45 * sn(T * 0.05, a.seed + 9);
     a.s = raceTmp.s + Math.cos(raceTmp.yaw) * lane; a.q = raceTmp.q - Math.sin(raceTmp.yaw) * lane;
     let dy = raceTmp.yaw - a.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); a.yaw += dy * Math.min(1, dt * 6);
     a.mesh.position.set(a.s, groundAt(a.s, a.q), a.q); a.mesh.rotation.y = a.yaw;
-    if (near) { poseQuad(a, dt); a.whip.rotation.set(-0.5 + 1.2 * Math.max(0, Math.sin(T * 5.5 + a.seed * 3)), 0, 0.35); }
+    if (near) { poseQuad(a, dt); a.whip.rotation.set(-0.5 + 1.2 * slow * Math.max(0, Math.sin(T * 5.5 + a.seed * 3)), 0, 0.35); }
     raceKick(R.dust, a, dt);
   }
   for (const c of R.cars) {
@@ -5410,19 +5490,25 @@ let LIFE = null;
 const pathTmp = { s: 0, q: 0, yaw: 0 }, camL = new THREE.Vector3();
 function updateLife(dt) {
   windGust = clamp(0.45 + 0.35 * sn(T * 0.21, 1.3) + 0.25 * sn(T * 0.9, 4.1) + 0.15 * Math.max(0, sn(T * 0.05, 7.7)), 0, 1.2);
-  if (film && film.wind) windGust = film.wind;
+  if (film) { if (film.wind) windGust = film.wind; }
+  else windGust = lerp(windGust, 1.75 + 0.3 * sn(T * 0.9, 4.1), Math.max(WX.fx.storm, WX.near * 0.8)) * (1 - 0.7 * WX.fx.fog) + 0.25 * WX.fx.rain;
   GUST.value = windGust;
   updateDust(dt);
-  if (dust && dust.devil) updateDevil(dust.devil, dt);
-  if (windGain && T - windAudioT > 0.2) { windAudioT = T; windGain.gain.setTargetAtTime((film ? 0 : 1) * (0.02 + 0.07 * windGust) * (1 - 0.5 * U.uNight.value), actx.currentTime, 0.4); windFilter.frequency.setTargetAtTime(320 + 520 * windGust, actx.currentTime, 0.5); }
+  if (dust && dust.devil) { updateDevil(dust.devil, dt); if (WX.fx.wet > 0.2 || WX.fx.fog > 0.3 || WX.fx.storm > 0.3) dust.devil.points.visible = false; }
+  const halt = WX.fx.rain > 0.35 || Math.max(WX.fx.storm, film ? 0 : WX.near) > 0.45 ? 0 : 1; // bad weather: everything stops where it is
+  if (windGain && T - windAudioT > 0.2) { windAudioT = T; rainAudio(); windGain.gain.setTargetAtTime((film ? 0 : 1) * (0.02 + 0.07 * windGust) * (1 + 1.6 * WX.fx.storm) * (1 - 0.5 * U.uNight.value), actx.currentTime, 0.4); windFilter.frequency.setTargetAtTime(320 + 520 * windGust, actx.currentTime, 0.5); }
   const L = LIFE; if (!L) return;
   const night = U.uNight.value;
   campGroup.worldToLocal(camL.copy(camera.position));
   for (const a of L.quads) {
     if (a.night) a.mesh.visible = night > 0.3;
     if (!a.mesh.visible) continue;
+    const slow = wxPace(a, dt, halt), can = a.S.sitUp[0] !== 0; // the camels lie down, the rest stand with their heads low
+    if (a.day === undefined) a.day = a.mode;
+    const mode = slow > 0.02 || a.day === 'run' ? a.day : can ? 'sit' : 'stand';
+    if (mode !== a.mode) quadTo(a, mode);
     if (a.path) {
-      a.u += a.speed * LIFE_K * dt;
+      a.u += a.speed * slow * LIFE_K * dt;
       pathAt(a.path, a.u, pathTmp);
       a.s = pathTmp.s; a.q = pathTmp.q;
       let dy = pathTmp.yaw - a.yaw; dy = Math.atan2(Math.sin(dy), Math.cos(dy)); a.yaw += dy * Math.min(1, dt * 3);
@@ -5431,7 +5517,7 @@ function updateLife(dt) {
     if (Math.hypot(a.s - camL.x, a.q - camL.z) < 260) poseQuad(a, dt);
   }
   for (const b of L.birds) {
-    b.mesh.visible = night < 0.6;
+    b.mesh.visible = night < 0.6 && halt > 0;
     if (!b.mesh.visible) continue;
     const t = T * b.spd * b.dir + b.seed, wob = b.raptor ? 0 : 0.25;
     const s = b.centre[0] + Math.cos(t) * b.R * (1 + wob * Math.sin(t * 2.3)) + b.off[0], q = b.centre[1] + Math.sin(t) * b.R * (1 + wob * Math.cos(t * 1.7)) + b.off[2];
@@ -5665,15 +5751,15 @@ async function main() {
     g.setAttribute('aSize', new THREE.BufferAttribute(size, 1));
     g.setAttribute('aPh', new THREE.BufferAttribute(ph, 1));
     stars = new THREE.Points(g, new THREE.ShaderMaterial({
-      uniforms: { uNight: U.uNight, uTime: U.uTime, uPixelRatio: U.uPixelRatio },
+      uniforms: { uNight: U.uNight, uTime: U.uTime, uPixelRatio: U.uPixelRatio, uStarK: U.uStarK },
       vertexShader: `attribute vec3 aCol; attribute float aSize; attribute float aPh; uniform float uPixelRatio;
         varying vec3 vCol; varying float vPh; varying float vFade;
         void main(){ vCol = aCol; vPh = aPh; vec3 wd = normalize(mat3(modelMatrix) * position); vFade = smoothstep(0.0, 0.12, wd.y);
           gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); gl_PointSize = aSize * uPixelRatio; }`,
-      fragmentShader: `uniform float uNight; uniform float uTime; varying vec3 vCol; varying float vPh; varying float vFade;
+      fragmentShader: `uniform float uNight, uStarK; uniform float uTime; varying vec3 vCol; varying float vPh; varying float vFade;
         void main(){ float d = length(gl_PointCoord - 0.5); float a = smoothstep(0.5, 0.0, d); a *= a;
           float tw = 0.7 + 0.3 * sin(uTime * (1.5 + fract(vPh) * 3.0) + vPh);
-          gl_FragColor = vec4(vCol * tw * a * uNight * vFade, 1.0); }`,
+          gl_FragColor = vec4(vCol * tw * a * uNight * vFade * uStarK, 1.0); }`,
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false,
     }));
     stars.frustumCulled = false;
@@ -5760,11 +5846,273 @@ async function main() {
   composer.render();
   const L = $('loading');
   if (L) { L.style.opacity = '0'; setTimeout(() => L.remove(), 800); }
-  window.__mock = { renderFilmSound, loadMs: Math.round(performance.now()), composer, gtao, life: () => LIFE, cg: () => campGroup, bots, homes, goView, viewFor, setPlace, scene, groundAt, place: () => placeKey, U, renderer, camera, controls, key, colony: () => colony, VILLAGE: () => VILLAGE, track: () => TRACK, rockAt, dem: () => DEM[placeKey], hold: (v, k) => { capHold = v; if (k) setRenderScale(k); }, step: (ms = 1000 / 30) => frame(lastFrame + ms, true), film: (o) => startFilm(o), filmState: () => film, endFilm, recordFilm, setTime: (h) => { timeH = h; timeChanged = true; }, poke: (i) => poke(bots[i]), salam: () => ensureAudio().then(salamAll) };
+  window.__mock = { WX, setWeather, renderFilmSound, loadMs: Math.round(performance.now()), composer, gtao, life: () => LIFE, cg: () => campGroup, bots, homes, goView, viewFor, setPlace, scene, groundAt, place: () => placeKey, U, renderer, camera, controls, key, colony: () => colony, VILLAGE: () => VILLAGE, track: () => TRACK, rockAt, dem: () => DEM[placeKey], hold: (v, k) => { capHold = v; if (k) setRenderScale(k); }, step: (ms = 1000 / 30) => frame(lastFrame + ms, true), film: (o) => startFilm(o), filmState: () => film, endFilm, recordFilm, setTime: (h) => { timeH = h; timeChanged = true; }, poke: (i) => poke(bots[i]), salam: () => ensureAudio().then(salamAll) };
   updateSummary();
   setInterval(pollColony, /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? 4000 : 60000); // live scanner locally; the published snapshot changes far less often
   lastFrame = performance.now();
   raf(loop);
+}
+
+// ---------------------------------------------------------------- weather
+// Morning fog, sandstorms, and now and then rain with lightning. On 'auto' it comes and goes by itself, mostly
+// clear. `sim` is the weather in the everyday view, `fx` what is showing now (a film shot brings its own).
+const WX_KEYS = ['fog', 'storm', 'rain', 'wet'];
+const WX = { mode: 'auto', kind: 'clear', next: 0, from: 0, sim: { fog: 0, storm: 0, rain: 0, wet: 0 }, fx: { fog: 0, storm: 0, rain: 0, wet: 0 }, last: '',
+  wall: null, wallK: 0, near: 0, flash: 0, hemi: 0, bolt: null, nextBolt: 0, shelter: false, roofFor: '', roofDue: 0, dustC: new THREE.Color(), rainC: new THREE.Color() };
+const WX_CALM = matchMedia('(prefers-reduced-motion: reduce)').matches; // softer lightning for those who ask for less motion
+const wxAny = () => WX.fx.fog + WX.fx.storm + WX.fx.rain > 0.002 || WX.wallK > 0.002;
+const WX_LABEL = { fog: 'fog', storm: 'sandstorm', rain: 'rain' };
+const ease = (v, to, dt, secs) => { const s = dt / secs; return v < to ? Math.min(to, v + s) : Math.max(to, v - s); };
+function setWeather(mode) { // from the panel: auto, clear, fog, storm or rain
+  WX.mode = mode; WX.next = T + 90 + Math.random() * 180;
+  if (mode === 'auto') WX.kind = 'clear'; else wxStart(mode);
+  document.querySelectorAll('button[data-wx]').forEach((b) => b.classList.toggle('on', b.dataset.wx === mode));
+}
+function wxStart(kind) {
+  if (kind === WX.kind) return;
+  WX.kind = kind; WX.from = T; timeChanged = true;
+  if (kind === 'rain') WX.nextBolt = T + 5;
+  if (kind === 'storm' && homes.length) { // the wall comes from where you're looking, so you see it coming
+    const f = camera.getWorldDirection(new THREE.Vector3()).setY(0).normalize(), V = VILLAGE, cs = (V.s0 + V.s1) / 2, cq = (V.q0 + V.q1) / 2, C = campToWorld(cs, 0, cq);
+    WX.wall = { x: -f.x, z: -f.z, c0: -(C.x * f.x + C.z * f.z), far: 520, end: -(Math.max(V.s1 - V.s0, V.q1 - V.q0) / 2 + 40 + Math.hypot(camera.position.x - C.x, camera.position.z - C.z)), y: groundAt(cs, cq) - 4 };
+  }
+}
+function wxAuto() { // mostly clear; fog around dawn, a sandstorm by day, rain seldom
+  if (!WX.next) WX.next = T + 200 + Math.random() * 240;
+  if (T < WX.next) return;
+  if (WX.kind !== 'clear') { wxStart('clear'); WX.next = T + 240 + Math.random() * 360; return; }
+  const dawn = timeH > 4.5 && timeH < 8.5, r = Math.random();
+  wxStart(dawn && r < 0.7 ? 'fog' : r < 0.78 ? 'storm' : 'rain');
+  WX.next = T + 75 + Math.random() * 45;
+}
+function flashAt(t) { // how bright a strike is t seconds after it: a stroke, a dip, and a second one dying away
+  if (t < 0 || t > 0.9) return 0;
+  return Math.exp(-t * 26) + (t > 0.13 ? 0.75 * Math.exp(-(t - 0.13) * 9) : 0);
+}
+function updateWeather(dt) {
+  const S = WX.sim, F = WX.fx, W = WX.wall;
+  if (!film) {
+    if (WX.mode === 'auto') wxAuto();
+    const k = WX.kind;
+    S.fog = ease(S.fog, k === 'fog' ? 1 : 0, dt, k === 'fog' ? 7 : 9);
+    S.rain = ease(S.rain, k === 'rain' ? 1 : 0, dt, 6);
+    S.wet = S.rain > 0.3 ? ease(S.wet, 1, dt, 14) : ease(S.wet, 0, dt, 60); // the sun takes a while to dry it
+    let storm = 0; WX.near = 0;
+    if (W) {
+      if (k === 'storm') W.far = Math.max(W.end, W.far - dt * (W.far > 60 ? 38 : W.far > -20 ? 30 : 55));
+      const d = camera.position.x * W.x + camera.position.z * W.z - (W.c0 - W.far); // how far the front still is from the camera
+      WX.wallK = k === 'storm' ? smooth(-50, 10, d) * (W.far > W.end ? 1 : 0) : ease(WX.wallK, 0, dt, 3);
+      if (k === 'storm') { storm = W.far <= W.end ? 1 : smooth(45, -35, d); WX.near = smooth(380, 0, Math.min(d, W.far)); }
+      else if (!WX.wallK && !S.storm) WX.wall = null;
+    }
+    S.storm = k === 'storm' ? Math.max(ease(S.storm, storm, dt, 9), storm) : ease(S.storm, 0, dt, 8);
+    if (S.rain > 0.6 && k === 'rain' && T > WX.nextBolt) strike();
+    WX.flash = WX.bolt ? flashAt(T - WX.bolt.t) : 0;
+  } else WX.wallK = 0;
+  const src = film ? (film.shot && film.shot.wx) || {} : S;
+  for (const k of WX_KEYS) F[k] = src[k] || 0;
+  WX.shelter = Math.max(F.rain, F.storm, film ? 0 : WX.near * 1.2) > 0.25;
+  const sig = WX_KEYS.map((k) => F[k].toFixed(3)).join() + WX.near.toFixed(2);
+  if (sig !== WX.last) { WX.last = sig; timeChanged = true; }
+  U.uWetK.value.set(F.wet, F.rain);
+  if (!film && wxAny() !== filmPass.enabled) filmSize(false); // the lens draws the air: it's only there while there's something in it
+}
+function strike() {
+  const f = camera.getWorldDirection(tmpV), a = Math.atan2(f.x, f.z) + (Math.random() - 0.5) * 1.1, far = 0.7 + Math.random() * 2.2;
+  WX.bolt = { t: T, x: Math.sin(a), z: Math.cos(a), seed: Math.random() }; WX.nextBolt = T + 7 + Math.random() * 13;
+  if (actx && actx.state === 'running') thunder(actx, actx.destination, actx.currentTime + far, 0.55 / (0.6 + far * 0.4)); // the sound comes after the light
+}
+function weatherLight() { // what the weather does to the sky and the light: called from applyTime, once they are set for the hour
+  const F = WX.fx, hor = U.uHorizon.value, zen = U.uZenith.value, lum = 0.3 * hor.r + 0.59 * hor.g + 0.11 * hor.b, sun = key.intensity * Math.max(U.uKeyDir.value.y, 0.12);
+  WX.dustC.set(PL.sand[1]).lerp(tmpC.set('#c98d4c'), 0.35).multiplyScalar(lum * 0.62 + sun * 0.055);
+  WX.rainC.setRGB(0.9, 0.98, 1.06).multiplyScalar(lum * 0.58 + sun * 0.012 + 0.012);
+  if (F.fog > 0) { zen.lerp(hor, 0.45 * F.fog); key.intensity *= 1 - 0.35 * F.fog; }
+  const st = Math.max(F.storm, 0.25 * WX.near);
+  if (st > 0) { hor.lerp(WX.dustC, 0.92 * st); zen.lerp(tmpC.copy(WX.dustC).multiplyScalar(0.72), 0.88 * st); key.intensity *= 1 - 0.8 * st; key.color.lerp(tmpC.set('#ffb163'), 0.5 * st); U.uSunGlow.value.multiplyScalar(1 - 0.75 * st); }
+  if (F.rain > 0) {
+    hor.lerp(WX.rainC, 0.94 * F.rain); zen.lerp(tmpC.copy(WX.rainC).multiplyScalar(0.62), 0.94 * F.rain); key.intensity *= 1 - 0.86 * F.rain; key.color.lerp(tmpC.set('#dfe6ee'), 0.7 * F.rain);
+    U.uSunGlow.value.multiplyScalar(1 - 0.95 * F.rain); U.uMoonVis.value *= 1 - F.rain;
+  }
+  U.uBelt.value.multiplyScalar(1 - Math.max(st, F.rain, F.fog * 0.6));
+  U.uCloud.value = F.rain; U.uCloudC.value.copy(WX.rainC).multiplyScalar(1.25);
+  U.uKeyCol.value.copy(key.color).multiplyScalar(key.intensity); scene.fog.color.copy(hor);
+  U.uSparkle.value *= (1 - F.wet) * (1 - st);
+  U.uStarK.value = 1 - Math.max(st, F.rain, F.fog * 0.5);
+}
+const wxM = new THREE.Matrix4(), wxC = new THREE.Color();
+function lensWeather() { // the air between the camera and everything else, for this frame
+  const F = WX.fx, L = filmPass.m.uniforms, fl = WX.flash * (WX_CALM ? 0.25 : 1);
+  hemi.intensity = WX.hemi + 3.2 * fl * F.rain;
+  U.uFlash.value.set(WX.bolt ? WX.bolt.x : 1, WX.bolt ? WX.bolt.z : 0, fl, WX.bolt ? WX.bolt.seed : 0);
+  if (!filmPass.enabled) return;
+  L.uFogK.value.set(0.025 * F.fog, 6.5, film && film.fogY !== undefined ? film.fogY : CAMP_C.y, 0.85);
+  { const c = L.uFogC.value.copy(U.uHorizon.value), l = 0.3 * c.r + 0.59 * c.g + 0.11 * c.b; c.lerp(tmpC.setRGB(l, l * 1.01, l * 1.06), 0.5); } // paler than the sky: it's water, not dust L.uSunG.value.copy(U.uSunGlow.value); L.uSunD.value.copy(U.uSunDir.value);
+  L.uHaze.value.set(0.0052 * F.storm, 0.0015 * F.rain, T, 0.42 / Math.tan((camera.fov * D2R) / 2));
+  L.uDustC.value.copy(WX.dustC); L.uRainC.value.copy(WX.rainC).multiplyScalar(1.05).addScalar(0.16 * fl);
+  camera.updateMatrixWorld();
+  L.uIP.value.copy(camera.projectionMatrixInverse); L.uCW.value.copy(camera.matrixWorld); L.uNear.value = camera.near; L.uFar.value = camera.far;
+  if (film) return;
+  const W = WX.wall;
+  L.uCoc.value = 0; L.uRays.value = 0; L.uStorm.value = W ? WX.wallK : 0;
+  if (W && WX.wallK) { L.uSW.value.set(W.x, W.z, W.c0 - W.far); L.uSH.value.set(W.y, 105); L.uT.value = T; stormLight(L); }
+}
+function stormLight(L) { // a dust wall is lit like the sand it is made of
+  const sk = U.uHorizon.value; L.uSunW.value.copy(U.uKeyDir.value);
+  L.uLit.value.copy(U.uSandB.value).multiply(U.uKeyCol.value).multiply(tmpC.setRGB(0.25, 0.215, 0.18)).add(tmpC.copy(sk).multiplyScalar(0.16));
+  L.uDark.value.copy(U.uSandA.value).multiply(tmpC.copy(U.uKeyCol.value).multiplyScalar(0.05).add(sk)).multiplyScalar(0.42);
+}
+
+// Where it's dry: the height of the highest roof over every spot in the village, drawn from above. Drops stop
+// at it, and the ground, the carpets and the men under it stay dry.
+let roofRT = null, roofPix = null;
+const ROOF_N = 1024, roofCam = new THREE.OrthographicCamera(-4000, 4000, 4000, -4000, -4000, 4000);
+function drawRoofs() {
+  if (!homes.length) return;
+  if (!roofRT) {
+    roofRT = new THREE.WebGLRenderTarget(ROOF_N, ROOF_N, { type: THREE.HalfFloatType, generateMipmaps: false });
+    roofCam.layers.set(5); roofCam.rotation.x = -Math.PI / 2;
+    roofCam.userData.m = new THREE.ShaderMaterial({ side: THREE.DoubleSide, uniforms: { uR: U.uRoofR },
+      vertexShader: `uniform vec4 uR; varying float vH; void main(){ vec4 w = vec4(position, 1.0);
+        #ifdef USE_INSTANCING
+          w = instanceMatrix * w;
+        #endif
+        w = modelMatrix * w; vH = w.y - uR.w; gl_Position = vec4((w.xz - uR.xy) * uR.z * 2.0 - 1.0, clamp(-vH / 400.0, -1.0, 1.0), 1.0); }`,
+      fragmentShader: 'varying float vH; void main(){ gl_FragColor = vec4(vH, 0.0, 0.0, 1.0); }' });
+    U.uRoof.value = roofRT.texture;
+  }
+  const V = VILLAGE, c = campToWorld((V.s0 + V.s1) / 2, 0, (V.q0 + V.q1) / 2), size = Math.hypot(V.s1 - V.s0, V.q1 - V.q0) + 8;
+  U.uRoofR.value.set(c.x - size / 2, c.z - size / 2, 1 / size, CAMP_C.y - 40);
+  for (const h of homes) for (const g of [h.g, h.canopy]) if (g) g.traverse((o) => { if (o.isMesh && !(o.material && o.material.transparent)) o.layers.enable(5); });
+  const old = { rt: renderer.getRenderTarget(), auto: renderer.shadowMap.autoUpdate, a: renderer.getClearAlpha() }; renderer.getClearColor(wxC);
+  renderer.shadowMap.autoUpdate = false; scene.overrideMaterial = roofCam.userData.m; roofCam.updateMatrixWorld();
+  renderer.setRenderTarget(roofRT); renderer.setClearColor(0x000000, 1); renderer.clear(); renderer.render(scene, roofCam);
+  scene.overrideMaterial = null; renderer.shadowMap.autoUpdate = old.auto; renderer.setClearColor(wxC, old.a);
+  roofPix = roofPix || new Uint16Array(ROOF_N * ROOF_N * 4);
+  renderer.readRenderTargetPixels(roofRT, 0, 0, ROOF_N, ROOF_N, roofPix);
+  renderer.setRenderTarget(old.rt);
+}
+function roofOver(x, z) { // its height above a point in the world, or far below if there's only sky
+  const R = U.uRoofR.value, i = Math.floor((x - R.x) * R.z * ROOF_N), j = Math.floor((z - R.y) * R.z * ROOF_N);
+  if (!roofPix || i < 0 || j < 0 || i >= ROOF_N || j >= ROOF_N) return -1e4;
+  const v = THREE.DataUtils.fromHalfFloat(roofPix[(j * ROOF_N + i) * 4]); return v > 0 ? v + R.w : -1e4;
+}
+
+// Rain close by: real drops falling through a box that goes with the camera, drawn as streaks as long as a
+// film frame would see them. Further off the lens draws it as a grey veil. Splashes where it lands.
+let rain = null;
+function buildRain() {
+  const N = 9000, g = new THREE.InstancedBufferGeometry(), seed = new Float32Array(N * 3), M = 420;
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, 0, 0, 1, 0, 0, 1, 1, 0, -1, 1, 0]), 3)); g.setIndex([0, 1, 2, 0, 2, 3]);
+  for (let i = 0; i < seed.length; i++) seed[i] = Math.random();
+  g.setAttribute('aSeed', new THREE.InstancedBufferAttribute(seed, 3)); g.instanceCount = N;
+  const u = { uTime: U.uTime, uRoof: U.uRoof, uRoofR: U.uRoofR, uAt: { value: new THREE.Vector3() }, uVel: { value: new THREE.Vector3() }, uPx: { value: 0.001 }, uCol: { value: new THREE.Color() }, uK: { value: 0 } };
+  const drops = new THREE.Mesh(g, new THREE.ShaderMaterial({ uniforms: u, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    vertexShader: `attribute vec3 aSeed; uniform float uTime, uPx, uK; uniform vec3 uAt, uVel; uniform sampler2D uRoof; uniform vec4 uRoofR; varying float vA; varying vec2 vC;
+      void main() {
+        vec3 B = vec3(22.0, 13.0, 22.0), v = uVel * (0.85 + 0.3 * fract(aSeed.x * 37.7));
+        vec3 p = mod(aSeed * B + v * uTime - uAt, B) - 0.5 * B + uAt;
+        float d = distance(p, cameraPosition), w = max(0.0016, uPx * d * 0.6); vec2 r = (p.xz - uRoofR.xy) * uRoofR.z;
+        vA = 0.5 * sqrt(0.0016 / w) * smoothstep(1.0, 2.6, d) * (1.0 - smoothstep(8.0, 11.0, distance(p.xz, uAt.xz))) * step(aSeed.y * 0.97, uK);
+        if (r.x > 0.0 && r.y > 0.0 && r.x < 1.0 && r.y < 1.0 && texture2D(uRoof, r).r + uRoofR.w > p.y) vA = 0.0;
+        vec3 q = p + v * 0.021 * position.y; vC = position.xy;
+        q += normalize(cross(v, q - cameraPosition)) * w * position.x;
+        gl_Position = vA > 0.0 ? projectionMatrix * viewMatrix * vec4(q, 1.0) : vec4(2.0, 2.0, 2.0, 1.0);
+      }`,
+    fragmentShader: `uniform vec3 uCol; varying float vA; varying vec2 vC; void main(){ gl_FragColor = vec4(uCol, vA * (1.0 - vC.x * vC.x * 0.7) * smoothstep(0.0, 0.3, vC.y) * smoothstep(1.0, 0.8, vC.y)); }` }));
+  const pos = new Float32Array(M * 3), age = new Float32Array(M), sg = new THREE.BufferGeometry(), life = new Float32Array(M);
+  for (let i = 0; i < M; i++) { life[i] = 0.16 + Math.random() * 0.14; age[i] = Math.random(); pos[i * 3 + 1] = -1e4; }
+  sg.setAttribute('position', new THREE.BufferAttribute(pos, 3).setUsage(THREE.DynamicDrawUsage)); sg.setAttribute('aAge', new THREE.BufferAttribute(age, 1).setUsage(THREE.DynamicDrawUsage));
+  const su = { uPix: { value: 600 }, uCol: u.uCol };
+  const splash = new THREE.Points(sg, new THREE.ShaderMaterial({ uniforms: su, transparent: true, depthWrite: false,
+    vertexShader: 'attribute float aAge; uniform float uPix; varying float vT; void main(){ vT = aAge; vec4 m = viewMatrix * vec4(position + vec3(0.0, 0.028, 0.0), 1.0); gl_Position = projectionMatrix * m; gl_PointSize = clamp(0.1 * uPix / -m.z, 1.0, 64.0); }',
+    fragmentShader: `uniform vec3 uCol; varying float vT; void main(){ vec2 c = (gl_PointCoord - vec2(0.5, 0.78)) * vec2(2.0, -2.0); float r = 0.2 + 0.7 * vT;
+      float crown = exp(-pow((length(c * vec2(1.0, 3.2)) - r) * 9.0, 2.0)) * 0.7; vec2 s = vec2(abs(c.x), c.y); float jet = 0.0;
+      for (int i = 0; i < 3; i++) { float a = float(i) * 0.42; vec2 q = vec2(sin(a), cos(a)) * vT * 1.5; q.y -= vT * vT * 0.9; jet += exp(-dot(s - q, s - q) * 130.0); }
+      gl_FragColor = vec4(uCol * 1.2, (crown + jet) * (1.0 - vT) * 0.55); }` }));
+  drops.frustumCulled = splash.frustumCulled = false; drops.renderOrder = splash.renderOrder = 4;
+  const group = new THREE.Group(); group.add(drops, splash); scene.add(group);
+  return { group, u, su, pos, age, life, M, geo: sg };
+}
+function updateRain(dt) {
+  const k = WX.fx.rain;
+  if (WX.fx.wet > 0 || k > 0) {
+    const sig = placeKey + homes.map((h) => h.key).join() + homes.filter((h) => h.canopyK >= 1).length;
+    if (sig !== WX.roofFor && T > WX.roofDue) { WX.roofFor = sig; WX.roofDue = T + 0.3; drawRoofs(); }
+  }
+  if (k <= 0) { if (rain) rain.group.visible = false; return; }
+  if (!rain) rain = buildRain();
+  const R = rain, f = camera.getWorldDirection(tmpV), px = Math.tan((camera.fov * D2R) / 2) / (renderer.domElement.height / 2);
+  R.group.visible = true; R.u.uK.value = k; R.u.uPx.value = px; R.su.uPix.value = 1 / px;
+  R.u.uAt.value.copy(camera.position).addScaledVector(f, 7); R.u.uVel.value.set(CW * 1.7, -9, SW * 1.7);
+  R.u.uCol.value.copy(WX.rainC).multiplyScalar(1.9).addScalar(0.5 * WX.flash);
+  // they land in front of the camera: round the point it looks at, or as near to it as they can be seen
+  const at = tmpV2.copy(camera.position).addScaledVector(f, Math.min(camera.position.distanceTo(controls.target), 9)), local = campGroup.worldToLocal(at.clone());
+  for (let i = 0; i < R.M; i++) {
+    R.age[i] += dt / R.life[i];
+    if (R.age[i] < 1) continue;
+    R.age[i] = R.age[i] > 2 ? Math.random() : 0;
+    const a = Math.random() * 6.2832, r = 7 * Math.sqrt(Math.random()), s = local.x + Math.cos(a) * r, q = local.z + Math.sin(a) * r, w = campToWorld(s, 0, q);
+    const roof = roofOver(w.x, w.z), y = Math.max(groundAt(s, q), U.uWet.value.x, roof);
+    R.pos[i * 3] = w.x; R.pos[i * 3 + 1] = Math.random() < k && (y > roof || roof < camera.position.y) ? y : -1e4; // (none on a roof seen from below)
+    R.pos[i * 3 + 2] = w.z;
+  }
+  R.geo.attributes.position.needsUpdate = R.geo.attributes.aAge.needsUpdate = true;
+}
+
+// Shelter: a goat-hair awning on poles goes up over the carpet and the brazier before the weather hits.
+function buildCanopy(h) {
+  const g = new THREE.Group(), c = h.carpet, W = 3.6 * c.scale.x + 1.0, z0 = c.position.z - 1.2 * c.scale.z - 0.35, z1 = h.brazier.position.z + 0.75, D = z1 - z0, hb = 2.3, hf = 2.08, nx = 28, nz = 18;
+  const y = (u, v) => lerp(hb, hf, v) - 0.2 * Math.sin(Math.PI * u) * (0.35 + 0.65 * Math.sin(Math.PI * v)) + 0.07 * Math.pow(Math.abs(2 * u - 1), 6) + 0.012 * Math.sin(u * 40);
+  const cloth = new THREE.PlaneGeometry(W, D, nx, nz).rotateX(-Math.PI / 2), p = cloth.attributes.position, uv = cloth.attributes.uv;
+  for (let i = 0; i < p.count; i++) { const x = p.getX(i), z = p.getZ(i); p.setY(i, y(x / W + 0.5, z / D + 0.5)); uv.setXY(i, x / 1.4, z / 1.4); }
+  cloth.computeVertexNormals(); cloth.setAttribute('color', new THREE.BufferAttribute(new Float32Array(p.count * 3).fill(1), 3));
+  const roof = meshOf(cloth, HM.hair); g.add(roof); g.userData.roof = roof; g.userData.base = p.array.slice(); g.userData.W = W;
+  const poles = [], ropes = [];
+  for (const sx of [-1, 1]) for (const v of [0, 1]) {
+    const x = sx * (W / 2 - 0.06), z = v ? D / 2 - 0.06 : -D / 2 + 0.06, t = y(sx < 0 ? 0 : 1, v);
+    poles.push(segment(V3(x + sx * 0.05, -0.3, z), V3(x, t + 0.05, z), 0.028, 0.022, 8));
+    ropes.push(segment(V3(x, t, z), V3(x + sx * 0.75, -0.05, z + (v ? 0.6 : -0.15)), 0.007, 0.007, 5));
+  }
+  poles.push(segment(V3(0, -0.3, -D / 2 + 0.05), V3(0, y(0.5, 0) + 0.03, -D / 2 + 0.05), 0.026, 0.02, 8));
+  g.add(meshOf(merged(poles), HM.pole), meshOf(merged(ropes), HM.rope));
+  g.position.set(0, 0, (z0 + z1) / 2); g.userData.for = h.bots.length; h.plot.add(g);
+  return g;
+}
+function updateCanopies(dt) {
+  for (const h of homes) {
+    const want = WX.shelter && h.bots.length && h.carpet ? 1 : 0;
+    if (!want && !h.canopy) continue;
+    if (h.canopy && h.canopyK <= 0 && h.canopy.userData.for !== h.bots.length) { h.plot.remove(h.canopy); h.canopy.traverse((o) => o.geometry && o.geometry.dispose()); h.canopy = null; if (!want) continue; }
+    if (!h.canopy) { h.canopy = buildCanopy(h); h.canopyK = 0; }
+    h.canopyK = film ? want : ease(h.canopyK, want, dt, 2.4);
+    const C = h.canopy, k = h.canopyK, u = C.userData; C.visible = k > 0.01;
+    if (!C.visible) continue;
+    C.scale.set(1, Math.max(0.02, easeInOut(k)), 1);
+    if (camera.position.distanceToSquared(h.anchor) > 3600) continue;
+    const p = u.roof.geometry.attributes.position, amp = 0.012 + 0.035 * Math.max(WX.fx.storm, WX.near) + 0.01 * WX.fx.rain; // it bellies and snaps in the wind
+    for (let i = 0; i < p.count; i++) { const x = u.base[i * 3], z = u.base[i * 3 + 2], e = 1 - Math.pow(Math.abs(x) / (u.W / 2), 4); p.setY(i, u.base[i * 3 + 1] + amp * e * (Math.sin(T * 7.3 + x * 2.1 + z * 1.3) + 0.6 * Math.sin(T * 11.9 - x * 3.2 + z * 2.6))); }
+    p.needsUpdate = true; if (frameNo % 3 === 0) u.roof.geometry.computeVertexNormals();
+  }
+}
+function wxPace(a, dt, target) { // an animal slowing to a stop for the weather, or setting off again (at once, on a film cut)
+  a.slow = film ? target : ease(a.slow ?? 1, target, dt, 3); return a.slow;
+}
+let rainGain = null;
+function rainAudio() { // a soft hiss, and the drops on the cloth above it
+  if (!rainGain) {
+    if (WX.fx.rain <= 0) return;
+    const white = sndBuf('white', 3, (d) => { for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }); rainGain = actx.createGain(); rainGain.gain.value = 0; rainGain.connect(actx.destination);
+    for (const [f, q, v, off] of [[1500, 0.3, 0.5, 0], [5200, 0.5, 0.35, 1.3]]) { const s = actx.createBufferSource(), b = actx.createBiquadFilter(), g = actx.createGain(); s.buffer = white; s.loop = true; b.type = 'bandpass'; b.frequency.value = f; b.Q.value = q; g.gain.value = v; s.connect(b).connect(g).connect(rainGain); s.start(0, off); }
+  }
+  rainGain.gain.setTargetAtTime(film ? 0 : 0.11 * WX.fx.rain, actx.currentTime, 0.5);
+}
+function thunder(ctx, out, t, v) { // a crack, then a long uneven roll
+  const buf = sndBuf('thunder', 7, (d) => {
+    let b = 0, m = 0; const hits = Array.from({ length: 9 }, (_, i) => [i * 0.38 + Math.random() * 0.4, Math.pow(0.72, i) * (0.5 + Math.random() * 0.7), 1.6 + Math.random() * 2.2]);
+    for (let i = 0; i < d.length; i++) { const s = i / SR; b = 0.986 * b + 0.014 * (Math.random() * 2 - 1); let e = 0; for (const [at, a, dec] of hits) if (s > at) e += a * Math.min(1, (s - at) * 22) * Math.exp(-(s - at) * dec); d[i] = b * 7 * e + (Math.random() * 2 - 1) * 0.22 * Math.exp(-s * 13); m = Math.max(m, Math.abs(d[i])); }
+    for (let i = 0; i < d.length; i++) d[i] *= (0.95 / m) * Math.min(1, (d.length - i) / 20000);
+  }, 2);
+  const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = buf; s.playbackRate.value = 0.85 + Math.random() * 0.3; g.gain.value = v; s.connect(g).connect(out); s.start(Math.max(t, 0));
 }
 
 // ---------------------------------------------------------------- film mode
@@ -5776,10 +6124,11 @@ let film = null, filmPass = null, filmCv = null, sceneDepth = null;
 const FILM_LENS = { // HDR, straight after the scene and its ambient occlusion: blur by distance from the focus, and the sun's shafts
   uniforms: { tDiffuse: { value: null }, tDepth: { value: null }, uNear: { value: 0.15 }, uFar: { value: 9000 }, uFocus: { value: 10 }, uCoc: { value: 0 },
     uAspect: { value: 1 }, uSun: { value: new THREE.Vector2() }, uRays: { value: 0 }, uRayCol: { value: new THREE.Color() }, uPx: { value: 1 / 800 },
+    uFogK: { value: new THREE.Vector4() }, uHaze: { value: new THREE.Vector4() }, uFogC: { value: new THREE.Color() }, uSunG: { value: new THREE.Color() }, uSunD: { value: new THREE.Vector3(0, 1, 0) }, uDustC: { value: new THREE.Color() }, uRainC: { value: new THREE.Color() },
     uStorm: { value: 0 }, uSW: { value: new THREE.Vector3() }, uSH: { value: new THREE.Vector2() }, uT: { value: 0 }, uLit: { value: new THREE.Color() }, uDark: { value: new THREE.Color() }, uSunW: { value: new THREE.Vector3() }, uIP: { value: new THREE.Matrix4() }, uCW: { value: new THREE.Matrix4() } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
   fragmentShader: `uniform sampler2D tDiffuse, tDepth; uniform float uNear, uFar, uFocus, uCoc, uAspect, uRays, uPx; uniform vec2 uSun; uniform vec3 uRayCol; varying vec2 vUv;
-    uniform float uStorm, uT; uniform vec3 uSW, uLit, uDark, uSunW; uniform vec2 uSH; uniform mat4 uIP, uCW;
+    uniform float uStorm, uT; uniform vec4 uFogK, uHaze; uniform vec3 uFogC, uSunG, uSunD, uDustC, uRainC; uniform vec3 uSW, uLit, uDark, uSunW; uniform vec2 uSH; uniform mat4 uIP, uCW;
     float dist(vec2 p){ float d = texture2D(tDepth, p).x; return uNear * uFar / (uFar - d * (uFar - uNear)); }
     float coc(float z){ return clamp(abs(1.0 - uFocus / z) * uCoc, 0.0, 0.016); } // blur radius, in frame heights
     float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
@@ -5803,13 +6152,37 @@ const FILM_LENS = { // HDR, straight after the scene and its ambient occlusion: 
       for (int i = 0; i < 34; i++) {
         vec3 p = ro + rd * t; gN = 0.5; float a = dust(p), na = gN;
         if (a > 0.004) {
-          dust(p + uSunW * 17.0); float h = clamp((p.y - uSH.x) / uSH.y, 0.0, 1.0), o = 1.0 - exp(-a * st * 0.055);
+          dust(p + uSunW * 17.0); float h = clamp((p.y - uSH.x) / uSH.y, 0.0, 1.0), o = 1.0 - exp(-a * st * 0.055 * uStorm);
           acc += tr * o * mix(uDark, uLit, clamp(0.24 + (na - gN) * 3.4 + h * 0.2, 0.0, 1.0)) * (0.5 + 0.5 * h);
           tr *= 1.0 - o; if (tr < 0.01) break;
         }
         t += st;
       }
       return c * tr + acc;
+    }
+    vec3 air(vec3 c){ // fog lying on the ground, blown sand, or rain, between here and what's behind
+      vec4 v = uIP * vec4(vUv * 2.0 - 1.0, 1.0, 1.0); vec3 e = normalize(v.xyz / v.w), rd = normalize(mat3(uCW) * e), ro = uCW[3].xyz;
+      float z = dist(vUv), t = z / -e.z, sky = step(uFar * 0.9, z), mu = max(dot(rd, uSunD), 0.0);
+      if (sky > 0.5) t = 140.0 + 1500.0 * exp(-max(rd.y, 0.0) * 11.0);
+      if (uFogK.x > 0.0) { // thickest at the ground and thinning with height, in drifting banks
+        float H = uFogK.y, tt = min(t, 1200.0), y0 = max(ro.y - uFogK.z, -H), y1 = max(ro.y + rd.y * tt - uFogK.z, -H), n = 0.0;
+        float od = uFogK.x * tt * (abs(y1 - y0) < 0.01 ? exp(-y0 / H) : H * (exp(-y0 / H) - exp(-y1 / H)) / (y1 - y0)), reach = min(tt, 220.0);
+        for (int i = 0; i < 4; i++) { float k = (float(i) + 0.6) / 4.0; n += n3((ro + rd * reach * k * k) * vec3(0.035, 0.11, 0.035) + vec3(uHaze.z * 0.05, 0.0, uHaze.z * 0.03)); }
+        od *= mix(1.0, smoothstep(0.24, 0.72, n * 0.25) * 1.75, uFogK.w);
+        c = mix(c, uFogC + uSunG * (pow(mu, 5.0) * 0.4 + pow(mu, 48.0) * 0.8), 1.0 - exp(-od));
+      }
+      if (uHaze.x > 0.0) { // sand on the wind, in streaming gusts
+        vec3 w = vec3(${CW.toFixed(4)}, 0.0, ${SW.toFixed(4)}) * uHaze.z; float n = 0.0;
+        for (int i = 0; i < 3; i++) { vec3 p = ro + rd * min(t, 6.0 + float(i * i) * 17.0); n += n3((p - w * 17.0) * vec3(0.06, 0.16, 0.06)) * 0.6 + n3((p - w * 21.0) * vec3(0.21, 0.6, 0.21)) * 0.4; }
+        n /= 3.0; c = mix(c, uDustC * (0.72 + 0.56 * n) + uSunG * pow(mu, 8.0) * 0.12, 1.0 - exp(-uHaze.x * min(t, 700.0) * (0.35 + 1.3 * n) - uHaze.x * 9.0 * n));
+      }
+      if (uHaze.y > 0.0) { // rain further off: a grey veil, with sheets falling through it
+        float az = atan(rd.x, rd.z), el = rd.y / max(length(rd.xz), 0.05), s = 0.0;
+        for (int i = 0; i < 2; i++) { float k = float(i); s += smoothstep(0.62, 0.95, n3(vec3((az * (380.0 + 300.0 * k) + el * 40.0) * uHaze.w, el * (9.0 + 7.0 * k) * uHaze.w + uHaze.z * (9.0 + 3.0 * k), k * 9.0))); }
+        c = mix(c, uRainC, 1.0 - exp(-uHaze.y * min(t, sky > 0.5 ? 170.0 : 900.0)));
+        c += uRainC * s * 0.075 * (uHaze.y / 0.0015) * smoothstep(8.0, 40.0, t) * smoothstep(1.1, 0.3, abs(el));
+      }
+      return c;
     }
     void main(){
       vec3 c = min(texture2D(tDiffuse, vUv).rgb, vec3(40.0));
@@ -5834,7 +6207,8 @@ const FILM_LENS = { // HDR, straight after the scene and its ambient occlusion: 
         vec2 e = (vUv - uSun) * vec2(uAspect, 1.0);
         c += uRayCol * uRays * (s / tw) * exp(-length(e) * 1.1);
       }
-      if (uStorm > 0.5) c = storm(c);
+      if (uStorm > 0.002) c = storm(c);
+      if (uFogK.x + uHaze.x + uHaze.y > 0.0) c = air(c);
       gl_FragColor = vec4(c, 1.0);
     }`,
 };
@@ -5861,6 +6235,7 @@ const FILM_LOOKS = {
   dawn: [[0.9, 0.97, 1.14], [1.1, 0.99, 0.86], 0.95, 0.22, 1], day: [[0.93, 1.0, 1.06], [1.05, 1.01, 0.92], 0.84, 0.3, 0.92],
   gold: [[0.84, 0.97, 1.12], [1.12, 0.99, 0.82], 1.0, 0.3, 1], dusk: [[0.8, 0.95, 1.2], [1.16, 0.98, 0.78], 0.88, 0.16, 1.9], night: [[0.84, 0.97, 1.16], [1.03, 1.0, 0.95], 0.88, 0.16, 1.2],
   ember: [[0.74, 0.93, 1.3], [1.14, 0.99, 0.8], 0.95, 0.2, 1.9], storm: [[0.98, 0.98, 0.98], [1.08, 1.0, 0.86], 0.9, 0.24, 0.95],
+  rain: [[0.86, 0.98, 1.12], [1.06, 1.0, 0.92], 0.86, 0.24, 1.5],
 };
 function hourFor(elD, evening) { // when the sun stands at a height, before or after noon
   let a = evening ? SOLAR_NOON : SOLAR_NOON - 11.5, b = evening ? SOLAR_NOON + 11.5 : SOLAR_NOON;
@@ -5897,6 +6272,35 @@ const FILM_SHOTS = {
     return { dur: 11, hour: [h - 0.03, h + 0.07], look: 'dawn', coc: 0.002, rays: 1, sway: 0.15, box: 90, at: (u) => {
       const y = y0 + lerp(3, 15, easeInOut(u)), p = camV(best.s, y, best.q);
       return { p, l: p.clone().addScaledVector(f, 200).setY(y + lerp(26, 0, easeInOut(u))), f: camV(cs, 1, cq), w: 46 };
+    } };
+  },
+  fog() { // low among the tents, the sun coming up through the mist
+    const h = hourFor(5, false), d = sunSide(h), sd = Math.hypot(d.x, d.z) || 1, fx = d.x / sd, fz = d.z / sd; let best = null;
+    for (const t of homes) for (const off of [-0.35, -0.15, 0.15, 0.35]) for (const r of [15, 20]) { // a tent near by against the light, and more of them fading off behind it
+      const c0 = Math.cos(off), s0 = Math.sin(off), x = fx * c0 + fz * s0, z = fz * c0 - fx * s0, s = t.cx - x * r, q = t.cz - z * r;
+      if (rockAt(s, q) > 0.05 || wet(s, q) || nearTrack(s, q, 3) || plotDist(s, q) < 3) continue;
+      let c = (t.top > 3 ? 4 : 0) + Math.abs(off) * 2 + Math.abs(groundAt(s, q) - t.y) * 0.8 + (sightClear(camV(s, groundAt(s, q) + 1.8, q), camV(t.cx, t.y + 1.2, t.cz), t.dep * 0.5 + 3) ? 0 : 6), n = 0;
+      for (const o of homes) { if (o === t) continue; const as = o.cx - s, aq = o.cz - q, al = as * x + aq * z, ac = Math.abs(as * z - aq * x); if (al > r + 6 && al < 90 && ac < al * 0.45) n++; }
+      c -= Math.min(n, 5) * 0.7; if (!best || c < best.c) best = { c, s, q, x, z, t };
+    }
+    if (!best) return null;
+    const { s: s0, q: q0, x, z, t } = best;
+    return { dur: 8, hour: [h, h + 0.05], look: 'dawn', coc: 0.003, rays: 0.35, sway: 0.25, box: 40, wx: { fog: 0.48 }, at: (u) => {
+      const k = lerp(-2.5, 2.5, u), s = s0 - z * k + x * u * 2.5, q = q0 + x * k + z * u * 2.5, y = smoothGround(s, q, 3) + 1.7;
+      return { p: camV(s, y, q), l: camV(s + x * 40, y + 2.2, q + z * 40), f: camV(t.cx, t.y + 1, t.cz), w: 44 };
+    } };
+  },
+  rain() { // the men under their awning, the brazier lit, lightning behind the camp
+    const t = homes.find((h) => h.bots.length && h === busyOrder[0]) || homes.find((h) => h.bots.length); if (!t) return null;
+    const h = hourFor(1.5, true); let best = null;
+    for (const off of [0.42, -0.42, 0.2, -0.2, 0.7, -0.7]) {
+      const a = t.rot + off, q0 = onGround(t.cx + Math.sin(a) * 13, t.cz + Math.cos(a) * 13, 1.1), c = (plotDist(q0.x, q0.z) < 0.5 ? 3 : 0) + (sightClear(q0, camV(t.cx, t.y + 1.2, t.cz), t.dep * 0.5 + 3) ? 0 : 4) + Math.abs(off);
+      if (!best || c < best.c) best = { c, a };
+    }
+    const fz = t.dep / 2 + 1.5, cx = t.cx + Math.sin(t.rot) * fz, cz = t.cz + Math.cos(t.rot) * fz, B = (at, k) => { const w = campToWorld(-Math.sin(best.a + k), 0, -Math.cos(best.a + k)); return { t: at, x: w.x, z: w.z, seed: 0.37 + k }; };
+    return { dur: 9, hour: [h, h + 0.02], look: 'rain', coc: 0.008, rays: 0, sway: 0.45, box: 14, wx: { rain: 1, wet: 1 }, bolts: [B(2.2, 0.16), B(6.3, -0.12)], at: (u) => {
+      const r = lerp(9, 6, easeInOut(u)), a = best.a + lerp(0.06, -0.04, u), s = cx + Math.sin(a) * r, q = cz + Math.cos(a) * r;
+      return { p: camV(s, smoothGround(s, q, 1) + 0.85, q), l: camV(cx, t.y + 1.35, cz), f: camV(cx, t.y + 0.8, cz), w: 46, wind: 0.8 };
     } };
   },
   falcon() { // on the falcon's tail as he comes down over the tents
@@ -6139,7 +6543,7 @@ const FILM_SHOTS = {
     return { dur: 11, hour: [v.time - 0.03, v.time + 0.05], look: 'night', coc: 0, rays: 0, sway: 0.06, box: 60, at: (u) => ({ p, l: l.clone().add(camV(0, D * Math.tan(lerp(0.3, 1.5, easeInOut(u)) * D2R), 0)), f: l, w: 13 }) };
   },
 };
-const FILM_CUT = ['dawn', 'falcon', 'glide', 'caravan', 'race', 'storm', 'ridge', 'vista', 'home', 'sheikh', 'dusk', 'fire', 'moon'];
+const FILM_CUT = ['dawn', 'fog', 'falcon', 'glide', 'caravan', 'race', 'storm', 'ridge', 'vista', 'home', 'sheikh', 'rain', 'dusk', 'fire', 'moon'];
 
 // ---- the falcon the camera follows: a saker with real flight feathers, drawn once and cut out
 let filmFalcon = null;
@@ -6191,7 +6595,8 @@ function flapFalcon(F, t) { // a few strong beats, then a long glide
   F.tail.rotation.z = 0.12 * sn(t * 1.1, 6.2); F.head.rotation.y = 0.3 * sn(t * 0.6, 2.4); F.head.rotation.x = 0.12;
 }
 
-function filmSize(on) { // the lens needs the scene's depth, which the everyday picture does without
+function filmSize(on) { // the lens needs the scene's depth, which the everyday picture does without (unless there's weather)
+  on = on || wxAny();
   composer.reset(new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4, ...(on ? { depthTexture: new THREE.DepthTexture(4, 4) } : {}) }));
   if (on) composer.renderTarget2.depthTexture = new THREE.DepthTexture(4, 4); // a cloned one shares its memory with the first, and each pass would overwrite the scene's
   filmPass.enabled = on;
@@ -6214,12 +6619,15 @@ function startFilm(opts = {}) {
 }
 function nextShot() {
   if (film.shot) { film.done.add(film.name); if (film.shot.end) film.shot.end(); film.shot = null; }
+  for (const x of LIFE ? LIFE.quads : []) if (x.day && x.day !== x.mode) { x.mode = x.day; x.was = null; x.slow = 1; } // up again, if the weather had them lying down
+  if (LIFE && LIFE.race) { LIFE.race.slow = 1; for (const x of LIFE.race.camels) { x.mode = 'run'; x.was = null; x.v = Math.max(x.v, LIFE.race.speed); } }
   while (++film.i < film.names.length) {
     const h = timeH; let s = null;
     try { s = FILM_SHOTS[film.names[film.i]](); } catch (e) { console.warn('film: skipped', film.names[film.i], e); }
     timeH = h;
     if (!s) continue;
     film.shot = s; film.t = 0; film.name = film.names[film.i]; film.last = !film.names.slice(film.i + 1).length;
+    updateWeather(0); if (wxAny()) updateCanopies(0);
     timeH = s.hour[0]; applyTime(); lastEnv = -1e9; // a cut: the light is there at once
     if (film.size) film.cues.push({ name: film.name, t: film.all });
     else if (actx) { try { film.sound = film.sound || filmSound(actx, actx.destination); film.sound.cut(film.name, actx.currentTime + 0.03, s.dur); } catch (e) { console.warn('film: no sound', e); } }
@@ -6229,7 +6637,7 @@ function nextShot() {
 }
 function endFilm(done) {
   if (!film) return;
-  const f = film; film = null;
+  const f = film; film = null; WX.bolt = null; WX.flash = 0; updateWeather(0);
   if (f.shot && f.shot.end) f.shot.end();
   if (f.sound) f.sound.stop(actx.currentTime, done ? 2.5 : 0.5);
   document.body.classList.remove('film');
@@ -6265,12 +6673,10 @@ function filmFrame(dt) { // the camera, the lens and the grade for this frame; f
   const off = Math.max(Math.abs(sun.x), Math.abs(sun.y));
   L.uRays.value = S.rays * smooth(0.1, 0.4, front) * smooth(2.2, 1.0, off) * smooth(-2, 1, sunDir.y / D2R) * 0.55;
   L.uStorm.value = c.storm ? 1 : 0; film.wind = c.wind || 0;
+  { const B = S.bolts && S.bolts.find((b) => film.t >= b.t && film.t < b.t + 0.9); WX.bolt = B ? { ...B, t: 0 } : null; WX.flash = B ? flashAt(film.t - B.t) : 0; }
   if (c.storm) {
     const o = c.storm; L.uSW.value.set(o.x, o.z, o.front); L.uSH.value.set(o.y, o.h); L.uT.value = film.all;
-    L.uIP.value.copy(camera.projectionMatrixInverse); L.uCW.value.copy(camera.matrixWorld); L.uSunW.value.copy(U.uKeyDir.value);
-    const sk = U.uHorizon.value; // lit like the sand it is made of
-    L.uLit.value.copy(U.uSandB.value).multiply(U.uKeyCol.value).multiply(tmpC.setRGB(0.25, 0.215, 0.18)).add(tmpC.copy(sk).multiplyScalar(0.16));
-    L.uDark.value.copy(U.uSandA.value).multiply(tmpC.copy(U.uKeyCol.value).multiplyScalar(0.05).add(sk)).multiplyScalar(0.42);
+    L.uIP.value.copy(camera.projectionMatrixInverse); L.uCW.value.copy(camera.matrixWorld); stormLight(L);
   }
   L.uRayCol.value.copy(U.uSunGlow.value).lerp(tmpC.set('#ffe2b0'), 0.5);
   const G = grade.uniforms, K = FILM_LOOKS[S.look];
@@ -6379,6 +6785,8 @@ function filmSound(ctx, dest) {
       bells(t, d, v) { for (let u = 0.3; u < d * 1.2; u += 0.62 + Math.random() * 0.12) for (const [r, a, l] of [[1, 1, 0.7], [2.76, 0.5, 0.35], [5.4, 0.22, 0.16]]) { const o = ctx.createOscillator(), g = B(0, 0.3 * Math.sin(u * 2)); o.frequency.value = (Math.round(u) % 2 ? 610 : 548) * r; env(g, t + u, 0.002, v * a, 0, l); o.connect(g); o.start(t + u); o.stop(t + u + l + 0.1); } },
       steps(t, d, n, v) { for (let c = 0; c < n; c++) for (let u = Math.random() * 0.5; u < d * 1.2; u += 0.52 + Math.random() * 0.06) { const g = B(0, (c / n - 0.5)); env(g, t + u, 0.03, v * (0.5 + Math.random() * 0.5), 0, 0.14); noise(white, t + u, 0.25, 'bandpass', 420 + Math.random() * 300, 0.7, g, false, Math.random() * 2); } },
       wings(t, d, v) { for (let u = 0; u < d * 1.1; u += 0.419) { if (Math.sin(u * 1.25 + 0.9) < 0.1) continue; const g = B(0); env(g, t + u, 0.06, v, 0, 0.16); noise(brown, t + u, 0.3, 'bandpass', 420, 0.8, g, false, Math.random() * 6); } }, // in time with the falcon's own beats
+      rain(t, d, v) { for (const [f, q, k, p] of [[1500, 0.3, 0.6, -0.4], [5200, 0.5, 0.35, 0.45], [420, 0.8, 0.5, 0]]) noise(white, t, d * 1.6 + 2, 'bandpass', f, q, B(v * k, p), true, k * 3); },
+      thunder(t, v) { thunder(ctx, B(1), t, v); },
       cry(t, v) { for (let k = 0; k < 4; k++) { const o = ctx.createOscillator(), g = gainTo(0, 0.2, [[bus, 1], [wet, 0.9]]), at = t + k * 0.23; o.type = 'triangle'; o.frequency.setValueAtTime(2050, at); o.frequency.linearRampToValueAtTime(2500, at + 0.05); o.frequency.exponentialRampToValueAtTime(1750, at + 0.19); env(g, at, 0.02, v * (1 - k * 0.15), 0.06, 0.12); o.connect(g); o.start(at); o.stop(at + 0.3); } },
       crickets(t, d, v) { for (const [f, p, r] of [[4300, -0.6, 2.1], [4750, 0.5, 1.7]]) { const o = ctx.createOscillator(), g = B(0, p); o.frequency.value = f; for (let u = Math.random(); u < d * 1.3; u += r * 0.36 + Math.random() * 0.12) for (let k = 0; k < 3; k++) { const at = t + u + k * 0.052; g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(v, at + 0.012); g.gain.linearRampToValueAtTime(0, at + 0.036); } o.connect(g); o.start(t); o.stop(t + d * 1.5 + 1); } },
     };
@@ -6386,6 +6794,8 @@ function filmSound(ctx, dest) {
   const N = (d, o) => note(d, o), theme = (o) => [[N(4, o), 0, 1.5], [N(5, o), 1.5, 0.45], [N(4, o), 1.95, 1.2], [N(3, o), 3.2, 0.4], [N(2, o), 3.6, 0.9], [N(1, o), 4.5, 0.5], [N(0, o), 5, 2]];
   const SCORE = {
     dawn(t, d, P) { P.wind(t, d, 0.12, 0.2, 330, 420); pad([D / 2, A / 2], t, d - 1, 0.075, 180, 620, 4, 3.5); drum(t + 2.2, 'B', 0.8); ney([[N(4, 1), 0, 1.7], [N(5, 1), 1.7, 0.4], [N(4, 1), 2.1, 1.5], [N(3, 1), 3.8, 0.4], [N(2, 1), 4.2, 2.6]], t + 3, 0.15); pad([N(4), N(7)], t + 5.5, d - 6.5, 0.04, 500, 1500, 2.5, 3); drum(t + d - 2, 'd', 0.5); drum(t + d - 1, 'd', 0.7); },
+    fog(t, d, P) { P.wind(t, d, 0.06, 0.08, 260, 280); P.bells(t, d, 0.007); pad([D / 2, A / 2, N(4)], t, d - 1, 0.06, 240, 760, 2, 2.8); ney([[N(2, 1), 0, 1.6], [N(3, 1), 1.6, 0.4], [N(2, 1), 2, 1], [N(1, 1), 3, 0.5], [N(0, 1), 3.5, 2.6]], t + 1, 0.13); },
+    rain(t, d, P) { P.rain(t, d, 0.2); P.wind(t, d, 0.1, 0.14, 300, 360); P.fire(t, d, 0.2); P.thunder(t + 3.1, 0.75); P.thunder(t + 7, 0.5); riff([0, null, null, 4, null, null, 3, null, 2, null, null, 1, null, null, 0], t + 0.5, 0.5, 15, 0.42); pad([D / 2, A / 2, N(3)], t, d - 1, 0.05, 220, 620, 1.6, 2.6); },
     falcon(t, d, P) { P.wind(t, d, 0.3, 0.42, 520, 760); P.wings(t, d, 0.5); P.cry(t + 1.1, 0.05); pad([D / 2, D, A], t, d - 0.5, 0.075, 500, 2300, 0.6, 2.2); beat('d--td-t-', t, 0.3125, 25, 0.42); ney([[N(7, 1), 0, 1.3], [N(6, 1), 1.3, 0.4], [N(5, 1), 1.7, 0.4], [N(4, 1), 2.1, 1.6], [N(5, 1), 3.9, 0.5], [N(6, 1), 4.4, 0.5], [N(7, 1), 4.9, 2.2]], t + 0.8, 0.13); drum(t, 'B', 0.75); },
     glide(t, d, P) { P.wind(t, d, 0.16, 0.12, 380, 340); riff([0, 4, 7, 4, 1, 4, 8, 4, 0, 4, 7, 9, 8, 7, 5, 4], t + 0.1, 0.357, 22, 0.5); pad([D / 2, A / 2], t, d, 0.05, 300, 700, 1, 2); beat('d---t---', t, 0.357, 22, 0.24); },
     caravan(t, d, P) { P.wind(t, d, 0.1, 0.14, 340, 380); P.bells(t, d, 0.035); P.steps(t, d, 3, 0.14); beat('dd-td-t-', t, 0.341, 23, 0.46); riff([0, null, 2, 3, 4, 3, 2, 1, 0, null, 4, 5, 4, 3, 2, null], t + 0.02, 0.341, 23, 0.55); pad([D / 2], t, d, 0.06, 260, 420, 0.8, 2); },
@@ -6613,16 +7023,18 @@ function frame(now, viaTimer) {
   }
   if (cycling) { timeH = (timeH + dt * 0.32) % 24; timeChanged = true; }
   if (film) filmFrame(dt);
+  updateWeather(dt);
   if (timeChanged) { applyTime(); $('time').value = String(timeH); timeChanged = false; }
   if (envDirty && now - lastEnv > 140) { regenEnv(); envDirty = false; lastEnv = now; }
   for (const b of bots) updateBot(b, dt);
-  updateLife(dt);
+  updateLife(dt); updateCanopies(dt);
   for (const L of lanterns) {
     const f = 0.9 + 0.1 * sn(T * 5.5 + L.i * 11.7, 0.3);
     L.glass.emissiveIntensity = L.baseE * f; L.light.intensity = L.baseI * f;
   }
   if (fireGlow) fireGlow.intensity = fireGlow.userData.base * (0.84 + 0.16 * sn(T * 7.3, 2.1));
-  for (const f of flames) { const k = 0.8 + 0.28 * sn(T * 9.3 + f.ph, 0.5); f.sp.scale.set(f.w * (0.92 + 0.12 * k), f.h * k, 1); }
+  const wetF = 1 - 0.96 * smooth(0.2, 0.8, WX.fx.rain); // the open fires go out in the rain; the braziers are under the awnings
+  for (const f of flames) { const k = (0.8 + 0.28 * sn(T * 9.3 + f.ph, 0.5)) * (f.cov ? 1 : wetF); f.sp.scale.set(f.w * (0.92 + 0.12 * k), f.h * k, 1); }
   for (let i = 0; i < homeLights.length; i++) { const L = homeLights[i]; L.light.intensity = L.base * homeLamp * (L.flicker ? 0.78 + 0.22 * sn(T * 8.1 + i * 5.3, 0.7) : 1); }
   if (film) { /* filmFrame has placed the camera */ }
   else if (camTween) {
@@ -6646,6 +7058,7 @@ function frame(now, viaTimer) {
   if (frameNo % 3 === 0) cullDetail();
   { const c = placeCache[placeKey], g = c && (film || camera.fov < 24 ? c.fine : c.geo); if (g && terrain.geometry !== g) terrain.geometry = g; } // the fine cliffs, where they show: from afar they are smaller than a pixel
   gtao.enabled = gtaoOK && camera.position.distanceTo(controls.target) < 70; // from afar the AO is invisible, and it re-draws the scene
+  updateRain(dt); lensWeather();
   composer.render();
   if (film) { drawFilmOverlay(); if (film.t < 0.2) cullDetail(); }
   if (!film) for (const b of bots) { // a bot's session title only makes sense close up
@@ -6718,6 +7131,10 @@ function wireUI() {
     ensureAudio().then(() => { const b = bots[0]; if (b && !isDown(b)) startLa(b, 1); });
     window.brainstorm?.send({ type: 'voice-pitch', value: voicePitch });
   });
+  document.querySelectorAll('button[data-wx]').forEach((btn) => btn.addEventListener('click', () => {
+    ensureAudio(); setWeather(btn.dataset.wx);
+    window.brainstorm?.send({ type: 'weather', value: btn.dataset.wx });
+  }));
   $('salamBtn').addEventListener('click', () => { ensureAudio().then(salamAll); window.brainstorm?.send({ type: 'salam' }); });
   document.querySelectorAll('button[data-view]').forEach((btn) => btn.addEventListener('click', () => {
     goView(btn.dataset.view);
