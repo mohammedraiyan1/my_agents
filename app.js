@@ -1189,8 +1189,7 @@ function initMaterials() {
   pores.wrapS = pores.wrapT = THREE.RepeatWrapping; pores.repeat.set(9, 6); pores.colorSpace = THREE.NoColorSpace;
   M.headSkin = mat({ color: '#b28266', roughness: 0.5, sheen: 0.55, sheenColor: '#ffb08a', sheenRoughness: 0.5, vertexColors: true, bumpMap: pores, bumpScale: 0.5 });
   M.eyeball = mat({ map: canvasTex(1024, 1024, drawEyeball), roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.03 });
-  M.ghutraWhiteW = windCloth(weave(mat({ color: '#f8f6f1', roughness: 0.86, sheen: 0.8, sheenColor: '#ffffff', sheenRoughness: 0.45, side: THREE.DoubleSide }), 'terlenka', 7, 7, 0.45), 'ghutra');
-  M.ghutraRedW = windCloth(weave(mat({ color: '#ffffff', map: shemagh, roughness: 0.86, sheen: 0.6, sheenColor: '#ffe6e6', sheenRoughness: 0.5, side: THREE.DoubleSide }), 'terlenka', 7, 7, 0.4, false), 'ghutra');
+  M.ghutraW = (red, turn) => windCloth(red ? weave(mat({ color: '#ffffff', map: shemagh, roughness: 0.86, sheen: 0.6, sheenColor: '#ffe6e6', sheenRoughness: 0.5, side: THREE.DoubleSide }), 'terlenka', 7, 7, 0.4, false) : weave(mat({ color: '#f8f6f1', roughness: 0.86, sheen: 0.8, sheenColor: '#ffffff', sheenRoughness: 0.45, side: THREE.DoubleSide }), 'terlenka', 7, 7, 0.45), 'ghutra', turn);
   M.leather.map = phTex('brown_leather', 'diff', 2, 2, true); M.leather.color.set('#9a7a66'); weave(M.leather, 'brown_leather', 2, 2, 0.8);
   weave(M.agal, 'brown_leather', 3, 3, 0.5, false);
   weave(M.ghutraWhite, 'terlenka', 7, 7, 0.45);
@@ -1214,7 +1213,7 @@ function thobeR(y) {
   return y < 0.035 ? 0.162 : 0;
 }
 const tummyAt = (y, phi, amt) => { const f = Math.max(0, Math.cos(phi)); return amt * Math.exp(-(((y - 0.84) / 0.13) ** 2)) * f * f; };
-const GHUTRA_PTS = [[0.0, 1.137], [0.09, 1.127], [0.17, 1.097], [0.229, 1.047], [0.263, 0.987], [0.28, 0.92], [0.287, 0.85], [0.282, 0.78], [0.271, 0.72], [0.263, 0.665], [0.262, 0.61], [0.27, 0.555], [0.305, 0.49], [0.39, 0.44], [0.55, 0.395], [0.655, 0.3], [0.67, 0.17], [0.665, 0.02], [0.655, -0.1]];
+const GHUTRA_PTS = [[0.0, 1.137], [0.09, 1.127], [0.17, 1.097], [0.229, 1.047], [0.263, 0.987], [0.28, 0.92], [0.287, 0.85], [0.282, 0.78], [0.271, 0.72], [0.263, 0.665], [0.262, 0.61], [0.27, 0.555], [0.305, 0.49], [0.39, 0.44], [0.53, 0.395], [0.615, 0.31], [0.635, 0.17], [0.64, 0.02], [0.645, -0.1]];
 const G_PROFILE = new THREE.SplineCurve(GHUTRA_PTS.map(([r, y]) => new THREE.Vector2(r, y))).getSpacedPoints(160);
 function ghutraR(y) {
   for (let i = 0; i < G_PROFILE.length - 1; i++) {
@@ -1241,8 +1240,8 @@ function windCloth(m, kind, feet = { value: new THREE.Vector2() }, depth = false
         float cl1 = clA * 3.0 + position.y * ${K} + uWT * 4.4 + clH, cl2 = clA * 7.0 - position.y * ${K} * 1.7 - uWT * 6.7 + clH * 2.0;`;
   m.onBeforeCompile = (sh, r) => {
     prev.call(m, sh, r);
-    sh.uniforms.uWT = U.uTime; sh.uniforms.uGust = GUST; sh.uniforms.uFeet = feet;
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nuniform float uWT, uGust;\nuniform vec2 uFeet;\nattribute float aSway;')
+    sh.uniforms.uWT = U.uTime; sh.uniforms.uGust = GUST; sh.uniforms[kind === 'ghutra' ? 'uTurn' : 'uFeet'] = feet;
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\nuniform float uWT, uGust;\n${kind === 'ghutra' ? 'uniform mat3 uTurn;' : 'uniform vec2 uFeet;'}\nattribute float aSway;`)
       .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
         ${depth ? '' : phase}
         objectNormal.y -= aSway * ${A} * ${K} * clG * (cos(cl1) - 0.85 * cos(cl2));
@@ -1253,7 +1252,8 @@ function windCloth(m, kind, feet = { value: new THREE.Vector2() }, depth = false
           transformed.xz += clR * aSway * ${A} * clG * (sin(cl1) + 0.5 * sin(cl2) + ${B});
           vec3 clW = transpose(mat3(modelMatrix)) * vec3(${CW.toFixed(4)}, 0.0, ${SW.toFixed(4)});
           transformed.xz += normalize(clW.xz + 1e-5) * aSway * aSway * ${L} * clG * (1.0 + 0.45 * sin(uWT * 1.9 + clH));
-          transformed.z += ${F} * mix(uFeet.y, uFeet.x, smoothstep(-0.07, 0.07, position.x)) * smoothstep(0.62, 0.05, position.y) * 0.62; }`);
+          ${kind === 'ghutra' ? 'vec3 nk = vec3(0.0, -0.493, 0.0); transformed = mix(transformed, uTurn * (transformed - nk) + nk, smoothstep(-0.12, -0.5, position.y));' // what lies on the shoulders stays there when he turns his head
+            : `transformed.z += ${F} * mix(uFeet.y, uFeet.x, smoothstep(-0.07, 0.07, position.x)) * smoothstep(0.62, 0.05, position.y) * 0.62;`} }`);
   };
   const pk = depth ? () => 'depth' : m.customProgramCacheKey.bind(m);
   m.customProgramCacheKey = () => pk() + '|cloth-' + kind;
@@ -1295,7 +1295,8 @@ function ghutraGeometry(openHalf = 0.92, flap = 0.11) {
     for (let i = 0; i <= segU; i++) {
       const u = i / segU, phi = h + u * (2 * Math.PI - 2 * h);
       const fromFront = Math.min(phi, 2 * Math.PI - phi);
-      const r = r0 + Math.sin(phi * 8 + 0.7) * 0.006 * lower;
+      const fold = 0.6 * Math.sin(phi * 9 + 0.7 + 1.3 * Math.sin(phi * 2)) + 0.4 * Math.sin(phi * 17 + 2 * Math.sin(phi * 3 + 1));
+      const r = r0 + 0.006 * lower * fold + 0.02 * smooth(0.45, 0.1, y0) * (fold + 0.3);
       const flapW = h > 0.01 ? smooth(h + 0.9, h + 0.05, fromFront) : 0;
       const y = y0 - flap * lower * flapW - 0.865;
       const P = new THREE.Vector3(Math.sin(phi) * r, y, Math.cos(phi) * r * lerp(1, 0.78, smooth(0.5, 0.3, y0))); // lying flatter on the shoulders and back
@@ -1773,7 +1774,7 @@ function buildBot(d) {
   for (const sx of [-1, 1]) { const { pos, n } = onHead(sx * 0.055, -0.285, 0.95, -0.004); const ns = ball(M.nostril, 0.0115, 0.006, 0.011); ns.position.copy(pos); orient(ns, n.clone().lerp(new THREE.Vector3(0, -1, 0), 0.6).normalize()); head.add(ns); } // nostrils
 
   const gh = ghutraGeometry();
-  const ghMat = d.ghutra === 'red' ? M.ghutraRedW : M.ghutraWhiteW;
+  const turn = { value: new THREE.Matrix3() }, ghMat = M.ghutraW(d.ghutra === 'red', turn);
   for (const o of [new THREE.Mesh(gh.geo, ghMat), tube(gh.hem, 0.0065, ghMat, 120), tube(gh.bottom, 0.006, ghMat, 120)]) { freeAt(o.geometry, FREE.ghutra); headSlim(o.geometry); head.add(o); }
   const agal = makeAgal(d.tails, d.goldAgal); agal.scale.x = 0.9; head.add(agal);
   const glasses = d.glasses ? makeGlasses() : null;
@@ -1807,7 +1808,7 @@ function buildBot(d) {
     key, def: d, root, body, feet, headPivot, head, armL, armR, eyes, brows, smileM, mouthOpen, blushMat, blob, proxy, dizzy, glasses, bubble, tag, badge,
     id: '', status: 'idle', title: '', home: null, laptop: null, tagOn: true,
     falcon: d.falcon ? buildFalcon() : null,
-    stride, lid: 1, gz: { yaw: 0, p: 0, next: 0 }, ges: null, nextGes: T + 3 + rnd() * 8,
+    stride, turn, lid: 1, gz: { yaw: 0, p: 0, next: 0 }, ges: null, nextGes: T + 3 + rnd() * 8,
     seed: rnd() * 10, mode: 'idle', mt: 0, level: 1, combo: 0, lastPoke: -9, sq: 1, sqV: 0, talks: [], bub: null,
     lookY: 0, nextLook: 1 + rnd() * 2, nextBlink: 1 + rnd() * 3, blinkUntil: 0, salamDur: 2,
     restL: d.falcon ? { x: -0.5, z: 0.1, e: 1.12 } : { x: 0.05, z: 0.13 }, restR: { x: 0.05, z: -0.13 },
@@ -3234,6 +3235,7 @@ function mouthOpenness(b) {
   return o;
 }
 const tmpV = new THREE.Vector3(), tmpV2 = new THREE.Vector3();
+const tmpM4 = new THREE.Matrix4();
 const STEP_CYCLE = 0.56; // metres covered in one full stride (two steps)
 const BUSY_MODES = new Set(['la', 'fall', 'down', 'getup', 'grumpy', 'salam', 'hop']);
 const WV = new THREE.Vector3(), WV2 = new THREE.Vector3();
@@ -3368,7 +3370,7 @@ function updateBot(b, dt) {
   b.body.position.y = P.lift;
   b.body.rotation.set(P.lean, P.spin, sway);
   b.body.scale.set(inv, sq, inv);
-  b.headPivot.rotation.set(c.hx, c.hy, c.hz);
+  b.headPivot.rotation.set(c.hx, c.hy, c.hz); b.turn.value.setFromMatrix4(tmpM4.makeRotationFromEuler(b.headPivot.rotation)).transpose();
   b.armL.pivot.rotation.set(c.Lx, c.Ly, c.Lz);
   b.armR.pivot.rotation.set(c.Rx, c.Ry, c.Rz);
   b.armL.fore.rotation.set(-c.Le, 0, -c.Li); b.armR.fore.rotation.set(-c.Re, 0, c.Ri);
