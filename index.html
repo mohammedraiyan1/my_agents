@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Desert colony · live</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -100,6 +100,7 @@
   #film { position: fixed; inset: 0; z-index: 8; display: none; cursor: none; font-family: Marcellus, serif; }
   #filmCv { position: absolute; inset: 0; width: 100%; height: 100%; }
   #film .exit { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); font: 12px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; opacity: 0; animation: exitHint 4s 1s both; }
+  #film .exit { white-space: nowrap; } @media (orientation: landscape) { .turn { display: none; } }
   @keyframes exitHint { 15%, 75% { opacity: .75; } }
   body.film #film { display: block; }
   body.film :is(#hud-top, #panel, #showBtn, #labels, #toast) { display: none; }
@@ -107,7 +108,42 @@
   body.recording #rec { display: block; }
   body.recording { background: #000; } body.recording #c { object-fit: contain; } body.recording #film .exit { display: none; }
   #rec button { margin-left: 8px; }
-  @media (max-width: 640px) { .option { flex-basis: 100%; } .title p { display: none; } }
+  .sec { display: contents; }
+  #tabs, .touch { display: none; }
+  @media (hover: none) {
+    button:hover { background: rgba(255,255,255,.08); } button.on:hover { background: rgba(242,196,97,.28); }
+    .mouse { display: none; } .touch { display: inline; }
+    .tag.home-tag::after { content: ""; position: absolute; inset: -9px -6px; } /* a fingertip is wider than a pointer */
+  }
+  /* phones, either way up: a tab bar, and one small sheet at a time above it */
+  @media (max-width: 640px), (pointer: coarse) and (max-height: 500px) {
+    body { -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; touch-action: manipulation; }
+    #hud-top { top: calc(8px + env(safe-area-inset-top)); left: calc(8px + env(safe-area-inset-left)); right: calc(8px + env(safe-area-inset-right)); }
+    .title, .clock { padding: 7px 11px; } .title { min-width: 0; } .title h1 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .title p, #fps { display: none; } .clock { font-size: 12.5px; }
+    #tabs { position: fixed; z-index: 7; left: 0; right: 0; margin: 0 auto; bottom: calc(8px + env(safe-area-inset-bottom)); width: min(calc(100% - 16px), 460px);
+      display: flex; padding: 4px; gap: 2px; border-radius: 18px; }
+    #tabs button { position: relative; flex: 1 1 0; min-width: 0; min-height: 50px; padding: 5px 0 4px; border: 0; background: none; border-radius: 14px; font-size: 11px; line-height: 1.25; }
+    #tabs button i { display: block; font-style: normal; font-size: 19px; line-height: 1.2; }
+    #tabs button[aria-expanded=true] { background: rgba(242,196,97,.28); }
+    #tabs .count { position: absolute; top: 3px; left: calc(50% + 7px); min-width: 17px; padding: 0 4px; border-radius: 9px; background: #e2b041; color: #3a2414; font-size: 10.5px; font-weight: 800; line-height: 17px; }
+    #tabs .count:empty { display: none; }
+    #panel, #panel.hidden { left: 0; right: 0; margin: 0 auto; bottom: calc(74px + env(safe-area-inset-bottom)); width: min(calc(100% - 16px), 460px); padding: 10px;
+      max-height: calc(100% - 140px - env(safe-area-inset-bottom)); display: none; touch-action: pan-y; }
+    #panel[data-open] { display: block; animation: sheet .18s ease-out; }
+    #panel .row { display: contents; } #panel [data-sec] { display: none; } #panel .label, #hideBtn, #panel.hidden ~ #showBtn { display: none; }
+    #panel[data-open=view] [data-sec=view], #panel[data-open=weather] [data-sec=weather], #panel[data-open=place] [data-sec=place] { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+    #panel[data-open=weather] [data-sec=weather] { grid-template-columns: repeat(3, 1fr); }
+    #panel[data-open=time] [data-sec=time] { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; } #panel [data-sec=time] :is(#time, #cycle) { grid-column: 1 / -1; }
+    #panel[data-open=voice] [data-sec=voice] { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; } #panel #pitch { flex: 1; } #salamBtn { flex: 1 0 100%; order: 1; }
+    #panel .options { display: contents; }
+    #panel :is(button, .option) { min-height: 44px; font-size: 13.5px; padding: 6px 8px; border-radius: 11px; }
+    #panel input[type=range] { width: 100%; height: 34px; margin: 0; } #panel .hint { font-size: 12px; margin: 0 !important; } #panel [data-sec=view] .hint { grid-column: 1 / -1; line-height: 1.45; }
+    #toast { top: calc(56px + env(safe-area-inset-top)); width: max-content; text-align: center; }
+    body.film #tabs { display: none; }
+  }
+  @media (max-height: 500px) and (pointer: coarse) { #panel[data-open=view] [data-sec=view] { grid-template-columns: repeat(3, 1fr); } }
+  @keyframes sheet { from { transform: translateY(10px); } }
+  @media (prefers-reduced-motion: reduce) { #panel[data-open] { animation: none; } }
 </style>
 </head>
 <body>
@@ -123,7 +159,7 @@
 </div>
 
 <div id="panel" class="glass">
-  <div class="row">
+  <div class="row" data-sec="view">
     <div class="label">View</div>
     <button data-view="all" class="on">Whole colony</button>
     <button data-view="busiest">Busiest home</button>
@@ -133,19 +169,20 @@
     <button data-view="moonrise">🌕 Moonrise</button>
     <button id="filmBtn">🎬 Play film</button>
     <button id="recBtn">Save film as video</button>
-    <span class="hint" style="margin-left:6px">Click a home's name to fly there · click a bot to poke it</span>
+    <span class="hint" style="margin-left:6px"><span class="mouse">Click a home's name to fly there · click a bot to poke it</span><span class="touch">Drag to look around, pinch to zoom, two fingers to move. Tap a name to fly there, tap a sheikh to poke him, double-tap the sand to go to that spot.</span></span>
   </div>
-  <div class="row">
+  <div class="row" data-sec="time">
     <div class="label">Time</div>
     <input type="range" id="time" min="0" max="24" step="0.01" value="16.25">
     <button data-t="7.25">Morning</button><button data-t="11.5">Noon</button><button data-t="16.5">Sunset</button><button data-t="20.5">Night</button>
     <button id="cycle">▶ Run a day</button>
   </div>
-  <div class="row">
+  <div class="row" data-sec="weather">
     <div class="label">Weather</div>
     <button data-wx="auto" class="on">As it comes</button><button data-wx="clear">Clear</button><button data-wx="fog">🌫 Fog</button><button data-wx="storm">🌪 Sandstorm</button><button data-wx="rain">🌧 Rain</button>
   </div>
   <div class="row">
+    <div class="sec" data-sec="place">
     <div class="label">Place</div>
     <div class="options" id="placeOpts" style="flex: 0 1 auto">
       <div class="option swatch selected" data-choice="place-empty" data-place="empty"><i style="background:#e3b77c"></i>Empty Quarter</div>
@@ -154,14 +191,24 @@
       <div class="option swatch" data-choice="place-wadi" data-place="wadi"><i style="background:linear-gradient(135deg,#8c6b50 52%,#a39478 52%)"></i>Wadi</div>
       <div class="option swatch" data-choice="place-rum" data-place="rum"><i style="background:linear-gradient(135deg,#c4673c 52%,#dcc09a 52%)"></i>Wadi Rum</div>
     </div>
+    </div>
+    <div class="sec" data-sec="voice">
     <span class="hint" style="margin-left:10px">Voice: deep</span><input type="range" id="pitch" min="0.8" max="2.2" step="0.05" value="1.55"><span class="hint">cute</span>
     <button id="salamBtn">👋 Salam</button>
+    </div>
     <button id="hideBtn">Hide panel</button>
   </div>
 </div>
 <button id="showBtn" class="glass">Show panel</button>
+<nav id="tabs" class="glass" aria-label="Controls">
+  <button data-tab="view" aria-controls="panel" aria-expanded="false"><i>🔭</i>View<span class="count" id="waitCount"></span></button>
+  <button data-tab="time" aria-controls="panel" aria-expanded="false"><i>🌅</i>Time</button>
+  <button data-tab="weather" aria-controls="panel" aria-expanded="false"><i>⛅</i>Weather</button>
+  <button data-tab="place" aria-controls="panel" aria-expanded="false"><i>🐪</i>Place</button>
+  <button data-tab="voice" aria-controls="panel" aria-expanded="false"><i>👋</i>Salam</button>
+</nav>
 <div id="labels"></div>
-<div id="film"><canvas id="filmCv"></canvas><span class="exit">Click or press Esc to leave</span></div>
+<div id="film"><canvas id="filmCv"></canvas><span class="exit"><span class="mouse">Click or press Esc to leave</span><span class="touch"><span class="turn">Turn your phone sideways for the full picture · </span>Tap to leave</span></span></div>
 <div id="rec" class="glass"><span id="recMsg">Recording the film</span> <button id="recStop">Cancel</button></div>
 <div id="toast" class="glass"></div>
 <div id="veil"><div class="glass"><div class="spinner"></div><span id="veilMsg">Moving…</span></div></div>

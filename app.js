@@ -3978,10 +3978,11 @@ function buildLaptop() {
   return g;
 }
 
+const PHONE = matchMedia('(max-width: 640px), (pointer: coarse) and (max-height: 500px)'); // the same test as the style sheet's
 // camera views, worked out when asked for, so they fit whatever shape the window is, and sit in
 // the part of it the panel doesn't cover
 function visibleFrac() {
-  const P = $('panel');
+  const P = PHONE.matches ? $('tabs') : $('panel'); // on a phone the sheet closes as the camera sets off
   const ph = !P || P.classList.contains('hidden') ? 0 : P.getBoundingClientRect().height + 12;
   return clamp(1 - ph / innerHeight, 0.45, 1);
 }
@@ -3997,7 +3998,11 @@ function viewFrom(tgtL, yaw, el, halfW, halfH, margin) { // camp-local target; y
 function viewFor(name) {
   if (!homes.length) return CLOSE;
   if (name === 'all') {
-    const V = VILLAGE, el = PL.canyon ? 0.2 : 0.36; // lower in the canyon, so its walls stand up behind the homes
+    const V = VILLAGE, tall = smooth(1, 0.55, camera.aspect), el = lerp(PL.canyon ? 0.2 : 0.36, PL.canyon ? 0.16 : 0.2, tall); // lower in the canyon, so its walls stand up behind the homes; lower on an upright phone too, to keep the sky in
+    if (tall > 0) { // and closer: the middle of the camp, the edges a drag away
+      const near = homes.filter((h) => h.bots.length || h.d.tier !== 'tent')[0] || homes[0];
+      return viewFrom(new THREE.Vector3(lerp((V.s0 + V.s1) / 2, near.cx, tall * 0.7), 1.2, lerp((V.q0 + V.q1) / 2, near.cz, tall * 0.4)), 0, el, ((V.s1 - V.s0) / 2) * lerp(1.04, 0.2, tall), ((V.q1 - V.q0) / 2) * Math.sin(el) * lerp(1, 0.5, tall) + 2.6, 1.0);
+    }
     return viewFrom(new THREE.Vector3((V.s0 + V.s1) / 2, 1.2, (V.q0 + V.q1) / 2), 0, el, ((V.s1 - V.s0) / 2) * 1.04, ((V.q1 - V.q0) / 2) * Math.sin(el) + 2.6, 1.0);
   }
   const h = homes.find((x) => x.key === name);
@@ -4134,6 +4139,7 @@ function updateSummary() {
   if (!k) { el.textContent = 'No agents found yet: is colony-scan.mjs running?'; return; }
   el.innerHTML = `${k.homes} projects · ${k.sessions} agent sessions · <b>${k.working}</b> working · <b>${k.waiting}</b> waiting for you`
     + (k.blocked ? ` · <b class="err">${k.blocked}</b> stuck` : '') + ` · ${k.awake} awake`;
+  $('waitCount').textContent = k.waiting || '';
 }
 
 
@@ -7297,9 +7303,10 @@ function frame(now, viaTimer) {
     if (on !== b.tagOn) { b.tagOn = on; b.tag.style.display = on ? '' : 'none'; }
   }
   if (!film) for (const b of bots) updateLabels(b);
+  const upClose = PHONE.matches && homes.some((h) => camera.position.distanceTo(h.anchor) < 14); // at someone's door on a small screen: leave out the names showing through from behind
   if (!film) for (const h of homes) {
     placeEl(h.tag, h.anchor);
-    if (parseFloat(h.tag.style.top) < 70) h.tag.style.visibility = 'hidden';
+    if (parseFloat(h.tag.style.top) < 70 || (upClose && camera.position.distanceTo(h.anchor) > 32)) h.tag.style.visibility = 'hidden';
     const far = camera.position.distanceTo(h.anchor) > 32;
     if (far !== h.far) { h.far = far; h.tag.classList.toggle('far', far); }
   }
@@ -7325,7 +7332,31 @@ function selectIn(container, el) { container.querySelectorAll('.option').forEach
 function updateCycleBtn() { const b = $('cycle'); b.textContent = cycling ? '⏸ Pause' : '▶ Run a day'; b.classList.toggle('on', cycling); }
 function wireUI() {
   const canvas = renderer.domElement, ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
-  let downX = 0, downY = 0, downT = 0;
+  let downX = 0, downY = 0, downT = 0, fingers = 0, multi = false, lastTap = null;
+  const openTab = (name) => { // phones: which sheet is up, if any
+    const P = $('panel'); if (name) P.dataset.open = name; else delete P.dataset.open;
+    document.querySelectorAll('#tabs button').forEach((b) => b.setAttribute('aria-expanded', String(b.dataset.tab === name)));
+  };
+  document.querySelectorAll('#tabs button').forEach((b) => b.addEventListener('click', () => openTab($('panel').dataset.open === b.dataset.tab ? null : b.dataset.tab)));
+  $('panel').addEventListener('click', (e) => { if (e.target.closest('button[data-view], #filmBtn, #recBtn, .option, #salamBtn')) openTab(null); }, true); // these change what you see: get out of the way first
+  const flyToSpot = (e) => { // double-tap: go to that patch of ground, or that home
+    const r = canvas.getBoundingClientRect(), o = camera.position, p = new THREE.Vector3();
+    ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1); ray.setFromCamera(ndc, camera);
+    const d = ray.ray.direction, high = (t) => { p.copy(o).addScaledVector(d, t); return p.y - duneHeight(p.x, p.z); };
+    let a = 0, b = 0; for (let t = 0.5; t < 900; t *= 1.03) { if (high(t) < 0) { b = t; break; } a = t; }
+    if (!b) return; // the sky
+    for (let i = 0; i < 18; i++) { const m = (a + b) / 2; if (high(m) < 0) b = m; else a = m; }
+    high(b);
+    const l = campGroup.worldToLocal(p.clone()), h = homes.find((x) => Math.hypot(l.x - x.cx, l.z - x.cz) < Math.max(x.w, x.dep) * 0.75);
+    if (h && b > 30) { goHome(h); return; }
+    p.y += 0.8; const far = Math.max(5, b * 0.45), back = d.clone().multiplyScalar(-far); back.y = Math.max(back.y, far * 0.16);
+    tweenCamera({ pos: p.clone().add(back), tgt: p.clone() });
+    document.querySelectorAll('button[data-view]').forEach((x) => x.classList.remove('on'));
+  };
+  const pickNear = (e) => { // a fingertip covers a patch: try its middle, then around it
+    for (const [x, y] of [[0, 0], [12, 0], [-12, 0], [0, 14], [0, -14], [20, 0], [-20, 0], [0, 24]]) { const b = pick({ clientX: e.clientX + x, clientY: e.clientY + y }); if (b) return b; }
+    return null;
+  };
   const pick = (e) => {
     const r = canvas.getBoundingClientRect();
     ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
@@ -7333,14 +7364,32 @@ function wireUI() {
     const hits = ray.intersectObjects(bots.map((b) => b.proxy), false);
     return hits.length ? hits[0].object.userData.bot : null;
   };
-  canvas.addEventListener('pointerdown', (e) => { downX = e.clientX; downY = e.clientY; downT = performance.now(); ensureAudio(); });
+  const lifted = (e) => { if (e.pointerType !== 'mouse') fingers = Math.max(0, fingers - 1); };
+  canvas.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'mouse') { if (e.isPrimary) fingers = 0; fingers++; multi = fingers > 1; controls.screenSpacePanning = false; } // two fingers slide over the ground, not up into the air
+    if (e.isPrimary) { downX = e.clientX; downY = e.clientY; downT = performance.now(); }
+    ensureAudio();
+  });
+  canvas.addEventListener('pointercancel', lifted);
   canvas.addEventListener('pointerup', (e) => {
-    if (Math.hypot(e.clientX - downX, e.clientY - downY) > 6 || performance.now() - downT > 450) return;
-    const b = pick(e);
-    if (!b) return;
+    const touch = e.pointerType !== 'mouse', pinched = multi; lifted(e);
+    if (!e.isPrimary || pinched || Math.hypot(e.clientX - downX, e.clientY - downY) > (touch ? 12 : 6) || performance.now() - downT > 450) { lastTap = null; return; }
+    if (touch && $('panel').dataset.open) { openTab(null); return; } // a tap on the scene puts the sheet away
+    const b = touch ? pickNear(e) : pick(e);
+    if (!b) {
+      if (!touch) return;
+      const now = performance.now();
+      if (lastTap && now - lastTap.t < 380 && Math.hypot(e.clientX - lastTap.x, e.clientY - lastTap.y) < 36) { lastTap = null; flyToSpot(e); } else lastTap = { t: now, x: e.clientX, y: e.clientY };
+      return;
+    }
+    lastTap = null;
     poke(b);
     selBot(b);
     if (camera.position.distanceTo(b.root.getWorldPosition(tmpV)) > 14) tweenCamera(viewForBot(b)); // from afar, fly to him
+  });
+  canvas.addEventListener('pointermove', (e) => { // a finger on the scene takes over from a flight under way
+    if (e.pointerType === 'mouse' || !camTween || film || camTween.f0 !== camTween.f1 || Math.hypot(e.clientX - downX, e.clientY - downY) < 14) return;
+    controls.maxPolarAngle = camTween.polar; camTween = null;
   });
   canvas.addEventListener('pointermove', (e) => { if (!e.buttons) canvas.style.cursor = pick(e) ? 'pointer' : 'grab'; });
 
@@ -7376,6 +7425,10 @@ function wireUI() {
   $('film').addEventListener('click', () => { if (!recBusy) endFilm(false); });
   $('recStop').addEventListener('click', (e) => { e.stopPropagation(); recStop = true; });
   addEventListener('keydown', (e) => { if (e.key === 'Escape') { if (recBusy) recStop = true; else endFilm(false); } });
+  matchMedia('(orientation: portrait)').addEventListener('change', () => setTimeout(() => { // phone turned: frame the same view again for the new shape
+    const on = document.querySelector('button[data-view].on')?.dataset.view;
+    if (PHONE.matches && !film && (on === 'all' || on === 'busiest')) goView(on);
+  }, 150));
   $('hideBtn').addEventListener('click', () => $('panel').classList.add('hidden'));
   $('showBtn').addEventListener('click', () => $('panel').classList.remove('hidden'));
 }

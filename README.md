@@ -48,6 +48,7 @@ These cards are redrawn from [`data/colony.json`](data/colony.json) every time t
 - **Wadi Rum.** The valley where the big desert films are shot. Sheer sandstone cliffs rise hundreds of metres out of red sand, red at the foot and pale at the top, streaked dark where rain runs down. There's a natural rock arch behind the camp, and the daylight is bleached and hazy.
 - **Moonrise.** Press **🌕 Moonrise** in any place. The camera walks out onto open ground, the clock runs on to evening, and a long lens frames the rising moon just over a cliff top (or, in the dunes, over a crest), the way photographers shoot it.
 - **Weather.** Morning fog lies in banks between the tents. A sandstorm rolls down on the camp as a wall and passes over you. Rain is rare: it turns the sand dark, stands in puddles, and brings lightning with thunder after it. Before it hits, an awning goes up over the sheikhs, the camels lie down and the race is called off. It comes and goes by itself, mostly clear, or pick it in the panel.
+- **On your phone.** A tab bar at the bottom opens one small sheet at a time, so the desert keeps the screen. Drag to look around, pinch to zoom, slide two fingers to move, double-tap the sand to go there, and tap a sheikh to poke him.
 - **Film mode.** Press **🎬 Play film** and the colony plays as a short widescreen film with its own score, up to two minutes long. The camp at first light, tents in the morning mist, a falcon the camera follows down over the tents, a camel caravan, the race, a wall of sand rolling in over the camp, camels crossing a dune crest at sundown, the sheikhs up close, under their awning in the rain and by the fire if any are awake, and the moon. It is shot from whatever is really there, so every place and every day gives a different cut. The music (oud, ney, frame drums and strings) and the wind, hooves, fire and tent cloth are all made in the browser, with no recordings. **Save film as video** draws it frame by frame and saves a smooth 1920 px MP4 with the sound in it (needs a browser with WebCodecs, such as Chrome, Edge or Safari).
 
 <img src="assets/readme/rum.jpg" width="49%" alt="Sheikhs in thobes on a patterned carpet outside a white three-peaked majlis tent in Wadi Rum, a red sandstone arch on the sand behind them and a sheer cliff, red below and pale above, filling the sky"> <img src="assets/readme/moonrise.jpg" width="49%" alt="Through a long lens, a huge full moon rises half hidden behind the dark cliff line of Wadi Rum in a deep blue evening sky">
@@ -91,7 +92,7 @@ The refresh can only see public repos with the default token. To include private
 
 ## Contributing
 
-PRs and ideas are very welcome. There's lots to build: new places, new animals, new kinds of home, and mobile controls. See [CONTRIBUTING.md](CONTRIBUTING.md). Good first issues are labelled [`good first issue`](https://github.com/mohammedraiyan1/my_agents/labels/good%20first%20issue).
+PRs and ideas are very welcome. There's lots to build: new places, new animals and new kinds of home. See [CONTRIBUTING.md](CONTRIBUTING.md). Good first issues are labelled [`good first issue`](https://github.com/mohammedraiyan1/my_agents/labels/good%20first%20issue).
 
 ```
 app.js                 the whole 3D world (three.js): terrain, homes, sheikhs, animals, sky
