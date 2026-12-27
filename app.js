@@ -10,6 +10,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 
@@ -931,9 +932,10 @@ function waterMat(kind) {
 // more colour, shadows nudged cool and highlights warm, a soft vignette, and grain too fine to see
 // that keeps the sky's gradients from banding.
 const GRADE_SHADER = {
-  uniforms: { tDiffuse: { value: null }, uRes: { value: new THREE.Vector2(1, 1) }, uTime: { value: 0 }, uNight: { value: 0 } },
+  uniforms: { tDiffuse: { value: null }, uRes: { value: new THREE.Vector2(1, 1) }, uTime: { value: 0 }, uNight: { value: 0 },
+    uFilm: { value: 0 }, uLo: { value: new THREE.Vector3(1, 1, 1) }, uHi: { value: new THREE.Vector3(1, 1, 1) }, uSat: { value: 1 }, uCon: { value: 0 }, uExp: { value: 1 }, uBars: { value: new THREE.Vector2() }, uFade: { value: 1 } }, // film mode's look
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-  fragmentShader: `uniform sampler2D tDiffuse; uniform vec2 uRes; uniform float uTime; uniform float uNight; varying vec2 vUv;
+  fragmentShader: `uniform sampler2D tDiffuse; uniform vec2 uRes; uniform float uTime; uniform float uNight; uniform float uFilm, uSat, uCon, uExp, uFade; uniform vec3 uLo, uHi; uniform vec2 uBars; varying vec2 vUv;
     void main(){
       vec3 c = texture2D(tDiffuse, vUv).rgb;
       c = mix(c, c * c * (3.0 - 2.0 * c), 0.3);
@@ -945,6 +947,14 @@ const GRADE_SHADER = {
       c *= 1.0 - 0.34 * smoothstep(0.38, 1.0, length(d));
       float n = fract(sin(dot(vUv * uRes + fract(uTime) * 97.0, vec2(12.9898, 78.233))) * 43758.5453);
       c += (n - 0.5) * 0.011;
+      if (uFilm > 0.0) { // cool shadows, warm lights, a gentle S-curve that keeps blacks soft, grain heaviest in the mid tones
+        c = c * uExp / (1.0 + max(uExp - 1.0, 0.0) * c); // lifts the dark without burning the lamps
+        float L = dot(c, vec3(0.2126, 0.7152, 0.0722));
+        c = mix(vec3(L), c, uSat) * mix(uLo, uHi, smoothstep(0.08, 0.75, L));
+        c = clamp(c, 0.0, 1.0); c = mix(c, c * c * (3.0 - 2.0 * c), uCon) * 0.975 + 0.012;
+        c += (n - 0.5) * 0.045 * (1.0 - abs(2.0 * L - 1.0) * 0.7);
+        c *= uFade * step(uBars.y, vUv.y) * step(vUv.y, 1.0 - uBars.y);
+      }
       gl_FragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
     }`,
 };
@@ -3633,8 +3643,9 @@ function toast(msg) {
 // The scanner rewrites colony.json every few seconds. Bots come, go and change state in place; a new
 // home, or one that has grown, means a new village plan, so the page starts over.
 async function pollColony() {
+  if (film || recBusy) return; // not in the middle of the film
   const c = await loadColony();
-  if (!c) return;
+  if (!c || film || recBusy) return;
   if (sigOf(c) !== colonySig) { location.reload(); return; }
   colony = c;
   const byKey = new Map(c.homes.map((d) => [d.key, d]));
@@ -4654,7 +4665,7 @@ function updateDust(dt) {
   D.points.geometry.attributes.position.needsUpdate = true;
   const m = D.points.material.uniforms, night = U.uNight.value;
   m.uOpacity.value = (0.2 + 0.8 * windGust) * (1 - 0.75 * night) * (PL.ground === 'wadi' ? 0.55 : 1);
-  sandC.set(PL.sand[1]).multiplyScalar(lerp(1.05, 0.12, night));
+  sandC.set(PL.sand[1]).multiplyScalar(lerp(lerp(0.16, 1.05, smooth(-4, 5, Math.asin(clamp(sunDir.y, -1, 1)) / D2R)), 0.05, night)); // airborne sand has only the light that falls on it: it dims as the sun goes, not after
   m.uColor.value.copy(sandC);
   m.uPix.value = (renderer.domElement.height / 2) / Math.tan((camera.fov * Math.PI) / 360);
   m.uAspect.value = camera.aspect;
@@ -5367,7 +5378,7 @@ async function setPlace(k) {
 const LX = new THREE.Vector3(), LY = new THREE.Vector3(), LC = new THREE.Vector3();
 let shadowHalf = 0;
 function placeKeyLight() {
-  const want = clamp(camera.position.distanceTo(controls.target) * 0.6, 5.5, 150);
+  const want = film ? film.shot.box : clamp(camera.position.distanceTo(controls.target) * 0.6, 5.5, 150); // a film shot holds one size, so shadows don't step as the camera moves
   const half = 5.5 * Math.pow(1.25, Math.ceil(Math.log(want / 5.5) / Math.log(1.25) - 1e-6));
   const sc = key.shadow.camera;
   if (half !== shadowHalf) {
@@ -5526,7 +5537,9 @@ async function main() {
   composer = new EffectComposer(renderer, rt);
   composer.setPixelRatio(dpr);
   composer.setSize(innerWidth, innerHeight);
-  composer.addPass(new RenderPass(scene, camera));
+  const scenePass = new RenderPass(scene, camera), drawScene = scenePass.render;
+  scenePass.render = function (r, w, read, ...a) { sceneDepth = read.depthTexture; drawScene.call(this, r, w, read, ...a); };
+  composer.addPass(scenePass);
   // ambient occlusion: the soft darkening where things meet (a tent on the sand, a sheikh on his carpet,
   // the inside of the majlis). Worked at half size; only solid, opaque things take part.
   gtao = new GTAOPass(scene, camera, Math.round(innerWidth * dpr * 0.5), Math.round(innerHeight * dpr * 0.5));
@@ -5544,6 +5557,8 @@ async function main() {
     });
   };
   composer.addPass(gtao);
+  filmPass = new FilmPass(); composer.addPass(filmPass);
+  filmCv = $('filmCv');
   composer.addPass(new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.42, 0.6, 1.6));
   composer.addPass(new OutputPass());
   grade = new ShaderPass(GRADE_SHADER);
@@ -5554,6 +5569,7 @@ async function main() {
   regenEnv(); envDirty = false; lastEnv = performance.now();
   wireUI();
   addEventListener('resize', () => {
+    if (film && film.size) return; // recording: the picture keeps its own size
     camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
     renderer.setSize(innerWidth, innerHeight, false); composer.setSize(innerWidth, innerHeight);
     setRenderScale(renderScale);
@@ -5567,11 +5583,434 @@ async function main() {
   composer.render();
   const L = $('loading');
   if (L) { L.style.opacity = '0'; setTimeout(() => L.remove(), 800); }
-  window.__mock = { loadMs: Math.round(performance.now()), composer, gtao, life: () => LIFE, cg: () => campGroup, bots, homes, goView, viewFor, setPlace, scene, groundAt, place: () => placeKey, U, renderer, camera, controls, key, colony: () => colony, VILLAGE: () => VILLAGE, track: () => TRACK, rockAt, dem: () => DEM[placeKey], hold: (v, k) => { capHold = v; if (k) setRenderScale(k); }, step: (ms = 1000 / 30) => frame(lastFrame + ms, true), setTime: (h) => { timeH = h; timeChanged = true; }, poke: (i) => poke(bots[i]), salam: () => ensureAudio().then(salamAll) };
+  window.__mock = { loadMs: Math.round(performance.now()), composer, gtao, life: () => LIFE, cg: () => campGroup, bots, homes, goView, viewFor, setPlace, scene, groundAt, place: () => placeKey, U, renderer, camera, controls, key, colony: () => colony, VILLAGE: () => VILLAGE, track: () => TRACK, rockAt, dem: () => DEM[placeKey], hold: (v, k) => { capHold = v; if (k) setRenderScale(k); }, step: (ms = 1000 / 30) => frame(lastFrame + ms, true), film: (o) => startFilm(o), filmState: () => film, endFilm, recordFilm, setTime: (h) => { timeH = h; timeChanged = true; }, poke: (i) => poke(bots[i]), salam: () => ensureAudio().then(salamAll) };
   updateSummary();
   setInterval(pollColony, /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? 4000 : 60000); // live scanner locally; the published snapshot changes far less often
   lastFrame = performance.now();
   raf(loop);
+}
+
+// ---------------------------------------------------------------- film mode
+// The colony as a short film: directed shots from dawn to moonrise, cut together, with a film lens (shallow focus,
+// light shafts), a widescreen frame, a grade per scene and a title. Every shot is worked out from what is really
+// there (the busiest home, a caravan on its path, the race, the moon), so it plays in every place, with live data.
+const FILM_ASPECT = 2.39, FILM_FPS = 24;
+let film = null, filmPass = null, filmCv = null, sceneDepth = null;
+const FILM_LENS = { // HDR, straight after the scene and its ambient occlusion: blur by distance from the focus, and the sun's shafts
+  uniforms: { tDiffuse: { value: null }, tDepth: { value: null }, uNear: { value: 0.15 }, uFar: { value: 9000 }, uFocus: { value: 10 }, uCoc: { value: 0 },
+    uAspect: { value: 1 }, uSun: { value: new THREE.Vector2() }, uRays: { value: 0 }, uRayCol: { value: new THREE.Color() }, uPx: { value: 1 / 800 } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+  fragmentShader: `uniform sampler2D tDiffuse, tDepth; uniform float uNear, uFar, uFocus, uCoc, uAspect, uRays, uPx; uniform vec2 uSun; uniform vec3 uRayCol; varying vec2 vUv;
+    float dist(vec2 p){ float d = texture2D(tDepth, p).x; return uNear * uFar / (uFar - d * (uFar - uNear)); }
+    float coc(float z){ return clamp(abs(1.0 - uFocus / z) * uCoc, 0.0, 0.016); } // blur radius, in frame heights
+    float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+    void main(){
+      vec3 c = min(texture2D(tDiffuse, vUv).rgb, vec3(40.0));
+      if (uCoc > 0.0) { // a disc of samples; sharp things in front keep their edges, blurred ones spill over what's behind
+        float z0 = dist(vUv), c0 = coc(z0), a = hash(vUv * 917.0) * 6.2832, tot = 1.0;
+        for (int i = 1; i <= 44; i++) {
+          float r = sqrt(float(i) / 44.0) * 0.016; a += 2.39996;
+          vec2 p = vUv + vec2(cos(a) / uAspect, sin(a)) * r;
+          float z = dist(p), k = coc(z);
+          if (z > z0) k = min(k, c0 * 2.0);
+          float w = smoothstep(r - uPx, r + uPx, k);
+          c += mix(c / tot, min(texture2D(tDiffuse, p).rgb, vec3(40.0)), w); tot += 1.0;
+        }
+        c /= tot;
+      }
+      if (uRays > 0.0) { // march toward the sun through the frame: open sky lights the air, anything in the way shades it
+        vec2 d = (uSun - vUv) / 40.0, p = vUv + d * hash(vUv * 531.0); float s = 0.0, w = 1.0, tw = 0.0;
+        for (int i = 0; i < 40; i++) {
+          vec2 q = clamp(p, 0.0, 1.0), e = (q - uSun) * vec2(uAspect, 1.0);
+          s += w * step(0.99999, texture2D(tDepth, q).x) * exp(-dot(e, e) * 9.0); tw += w; w *= 0.965; p += d;
+        }
+        vec2 e = (vUv - uSun) * vec2(uAspect, 1.0);
+        c += uRayCol * uRays * (s / tw) * exp(-length(e) * 1.1);
+      }
+      gl_FragColor = vec4(c, 1.0);
+    }`,
+};
+class FilmPass extends Pass { // draws to a target of its own: it reads the scene's depth, which hangs off one of the composer's
+  constructor() {
+    super(); this.enabled = false; this.needsSwap = false;
+    this.m = new THREE.ShaderMaterial({ ...FILM_LENS, uniforms: THREE.UniformsUtils.clone(FILM_LENS.uniforms), depthTest: false, depthWrite: false });
+    this.cp = new THREE.ShaderMaterial({ uniforms: { t: { value: null } }, vertexShader: FILM_LENS.vertexShader, depthTest: false, depthWrite: false,
+      fragmentShader: 'uniform sampler2D t; varying vec2 vUv; void main(){ gl_FragColor = texture2D(t, vUv); }' });
+    this.quad = new FullScreenQuad(this.m);
+    this.rt = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, depthBuffer: false });
+  }
+  setSize(w, h) { this.w = w; this.h = h; if (this.enabled) this.rt.setSize(w, h); }
+  render(r, write, read) {
+    const u = this.m.uniforms;
+    u.tDiffuse.value = read.texture; u.tDepth.value = sceneDepth; u.uAspect.value = this.w / this.h; u.uPx.value = 1 / this.h;
+    this.quad.material = this.m; r.setRenderTarget(this.rt); this.quad.render(r);
+    this.cp.uniforms.t.value = this.rt.texture;
+    this.quad.material = this.cp; r.setRenderTarget(read); this.quad.render(r);
+  }
+}
+// Colour per scene: shadow tint, highlight tint, saturation, contrast, exposure
+const FILM_LOOKS = {
+  dawn: [[0.9, 0.97, 1.14], [1.1, 0.99, 0.86], 0.95, 0.22, 1], day: [[0.93, 1.0, 1.06], [1.05, 1.01, 0.92], 0.84, 0.3, 0.92],
+  gold: [[0.84, 0.97, 1.12], [1.12, 0.99, 0.82], 1.0, 0.3, 1], dusk: [[0.8, 0.95, 1.2], [1.16, 0.98, 0.78], 0.88, 0.16, 1.9], night: [[0.84, 0.97, 1.16], [1.03, 1.0, 0.95], 0.88, 0.16, 1.2],
+};
+function hourFor(elD, evening) { // when the sun stands at a height, before or after noon
+  let a = evening ? SOLAR_NOON : SOLAR_NOON - 11.5, b = evening ? SOLAR_NOON + 11.5 : SOLAR_NOON;
+  for (let i = 0; i < 30; i++) { const m = (a + b) / 2; if ((sunAt(m).el / D2R > elD) === evening) a = m; else b = m; }
+  return (a + b) / 2;
+}
+const toCampDir = (v) => v.clone().applyAxisAngle(UP, -CAMP_ROT);
+function sunSide(h) { const d = new THREE.Vector3(); const { az } = sunAt(h); dirFrom(0, az, d); return toCampDir(d); } // camp-local, flat, toward the sun
+const camV = (s, y, q) => new THREE.Vector3(s, y, q);
+const onGround = (s, q, h) => camV(s, groundAt(s, q) + h, q);
+function smoothGround(s, q, r) { let g = 0; for (let i = 0; i < 8; i++) g += groundAt(s + Math.cos(i * 0.785) * r, q + Math.sin(i * 0.785) * r); return Math.max(g / 8, groundAt(s, q)); }
+const wet = (s, q) => (PL.sea && q < seaCoast(s) + 3) || (PL.pool && poolDist(s, q, PL.pool) < 1.5);
+const filmRay = new THREE.Raycaster();
+function sightClear(from, to, stop = 0.5) { // camp-local: nothing solid between the lens and its subject
+  const a = campToWorld(from.x, from.y, from.z), b = campToWorld(to.x, to.y, to.z), d = b.clone().sub(a), L = d.length();
+  for (let i = 1; i < 12; i++) { const p = from.clone().lerp(to, i / 12); if (groundAt(p.x, p.z) > p.y - 0.05) return false; }
+  filmRay.set(a, d.normalize()); filmRay.near = 0; filmRay.far = Math.max(L - stop, 0.1); filmRay.camera = camera;
+  return !filmRay.intersectObjects([campGroup], true).some((h) => h.object !== terrain && h.object.visible && h.object.material?.visible !== false && !h.object.isPoints && !h.object.isSprite);
+}
+// Each shot: a set-up that returns { dur, hour, look, at(u, t) } or null when this place has nothing for it.
+// at() gives, in camp space: p the camera, l where it looks, f what is in focus; w the lens (degrees across the frame).
+const FILM_SHOTS = {
+  dawn() { // the camp against the first light, the camera rising
+    const h = hourFor(1.6, false), d = sunSide(h), V = VILLAGE, cs = (V.s0 + V.s1) / 2, cq = (V.q0 + V.q1) / 2, R = Math.max(V.s1 - V.s0, V.q1 - V.q0) / 2;
+    let best = null;
+    for (let i = -8; i <= 8; i++) for (const far of [20, 45, 80]) {
+      const a = Math.atan2(-d.x, -d.z) + i * 0.09, s = cs + Math.sin(a) * (R + far), q = cq + Math.cos(a) * (R + far), g = groundAt(s, q);
+      if (rockAt(s, q) > 0.05 || nearTrack(s, q, 2) || plotDist(s, q) < 6) continue;
+      const c = Math.abs(i) * 0.3 + Math.abs(g - 4) * 0.12 + far * 0.01;
+      if (!best || c < best.c) best = { c, s, q, a };
+    }
+    if (!best) return null;
+    const f = camV(-Math.sin(best.a), 0, -Math.cos(best.a)), y0 = smoothGround(best.s, best.q, 6);
+    return { dur: 11, hour: [h - 0.03, h + 0.07], look: 'dawn', coc: 0.002, rays: 1, sway: 0.15, box: 90, at: (u) => {
+      const y = y0 + lerp(3, 15, easeInOut(u)), p = camV(best.s, y, best.q);
+      return { p, l: p.clone().addScaledVector(f, 200).setY(y + lerp(26, 0, easeInOut(u))), f: camV(cs, 1, cq), w: 46 };
+    } };
+  },
+  glide() { // knee-high over the sand toward the homes
+    const h = hourFor(9, false), t = busyOrder[0] || homes[0]; if (!t) return null;
+    const sun = sunSide(h); let best = null;
+    for (let i = 0; i < 48; i++) {
+      const a = (i / 48) * Math.PI * 2, e = camV(Math.sin(a), 0, Math.cos(a)); let clear = 99, slope = 0, g0 = null;
+      for (let r = 14; r <= 62; r += 2) {
+        const s = t.cx + e.x * r, q = t.cz + e.z * r, g = groundAt(s, q);
+        if (nearTrack(s, q, 3) || wet(s, q) || rockAt(s, q) > 0.05) { clear = -1; break; }
+        clear = Math.min(clear, r < 26 ? 9 : plotDist(s, q)); if (g0 !== null) slope = Math.max(slope, Math.abs(g - g0)); g0 = g;
+      }
+      if (clear < 2) continue;
+      const c = -Math.min(clear, 8) * 0.2 + slope * 1.5 - Math.cos(a - t.rot) * 1.2 + Math.abs(e.dot(sun)) * 0.8; // side light, and the tent's open side
+      if (!best || c < best.c) best = { c, e };
+    }
+    if (!best) return null;
+    return { dur: 8, hour: [h, h + 0.03], look: 'dawn', coc: 0.004, rays: 0.6, sway: 0.5, box: 40, at: (u) => {
+      const r = lerp(58, 24, u), s = t.cx + best.e.x * r, q = t.cz + best.e.z * r;
+      return { p: camV(s, smoothGround(s, q, 3) + lerp(0.7, 1.3, u), q), l: camV(t.cx, t.y + 1.6, t.cz), f: camV(t.cx, t.y + 1, t.cz), w: 58 };
+    } };
+  },
+  caravan() { // walking with the camels, against the light
+    const list = LIFE ? LIFE.quads.filter((a) => a.path && a.kind === 'camel' && a.mode === 'walk') : []; if (!list.length) return null;
+    const h = hourFor(16, false), sun = sunSide(h), P = {}; let best = null;
+    for (const path of new Set(list.map((a) => a.path))) {
+      const train = list.filter((a) => a.path === path).sort((a, b) => b.u - a.u), a = train[0], n = Math.ceil(path.total / 6);
+      for (let j = 0; j < n; j++) for (const side of [-1, 1]) { // the straightest, most level stretch of its round, from the side the light likes
+        const u = a.u + j * 6; let c = 0, g0 = 0, y0 = 0;
+        for (let k = -8; k <= 12; k += 2) {
+          pathAt(path, u + k, P); const g = groundAt(P.s, P.q), s = P.s + Math.cos(P.yaw) * side * 9, q = P.q - Math.sin(P.yaw) * side * 9, cg = groundAt(s, q);
+          if (k === -8) { g0 = g; y0 = P.yaw; }
+          if (plotDist(s, q) < 1 || nearTrack(s, q, 1) || wet(s, q) || rockAt(s, q) > 0.05) c += 5;
+          c += Math.max(cg - g - 0.3, 0) * 2 + Math.max(g - cg - 1.5, 0) + Math.abs(g - g0) * 0.4 + (1 - Math.cos(P.yaw - y0)) * 6;
+          c += (Math.cos(P.yaw) * side * sun.x - Math.sin(P.yaw) * side * sun.z) * 0.25;
+        }
+        c -= train.length * 0.5;
+        if (!best || c < best.c) best = { c, a, side, train, du: j * 6 };
+      }
+    }
+    for (const b of best.train) { b.u += best.du; pathAt(b.path, b.u, b); } // the cut finds them there
+    const { a, side } = best; let yaw = a.yaw, first = true;
+    return { dur: 8, hour: [h, h + 0.02], look: 'gold', coc: 0.012, rays: 0.8, sway: 0.6, box: 22, at: (u, t, dt) => {
+      let d = a.yaw - yaw; d = Math.atan2(Math.sin(d), Math.cos(d)); yaw = first ? a.yaw : yaw + d * Math.min(1, dt * 0.8); first = false;
+      const fs = Math.sin(yaw), fq = Math.cos(yaw), ls = Math.cos(yaw) * side, lq = -Math.sin(yaw) * side, D = lerp(10, 8, u), ah = lerp(5, 1.5, u);
+      const s = a.s + ls * D + fs * ah, q = a.q + lq * D + fq * ah, g = groundAt(a.s, a.q);
+      return { p: camV(s, smoothGround(s, q, 2) + 1.0, q), l: camV(a.s - fs * 1.6, g + 1.35, a.q - fq * 1.6), f: camV(a.s, g + 1.4, a.q), w: 40 };
+    } };
+  },
+  race() { // ahead of the pack, looking back at them
+    const R = LIFE && LIFE.race; if (!TRACK || !R || !R.camels.length) return null;
+    const h = hourFor(24, true), P = {}; let u0 = null;
+    return { dur: 7, hour: [h, h + 0.01], look: 'day', coc: 0.01, rays: 0.3, sway: 0.8, box: 26, at: (u) => {
+      let lead = -1e9, mean = 0; for (const a of R.camels) { lead = Math.max(lead, a.u); mean += a.u / R.camels.length; }
+      const m = (lead + mean) / 2; u0 = u0 === null ? m : lerp(u0, m, 0.2);
+      pathAt(R.P, u0 + lerp(17, 10, u), P); const c = pathAt(R.P, u0, {});
+      const ls = Math.cos(P.yaw), lq = -Math.sin(P.yaw), inn = Math.sign((TRACK.s - P.s) * ls + (clamp(P.q, TRACK.q - TRACK.Lh, TRACK.q + TRACK.Lh) - P.q) * lq) || 1;
+      const s = P.s + ls * inn * 3.4, q = P.q + lq * inn * 3.4;
+      return { p: camV(s, groundAt(s, q) + 1.25, q), l: camV(c.s, groundAt(c.s, c.q) + 1.5, c.q), f: camV(c.s, groundAt(c.s, c.q) + 1.5, c.q), w: 34 };
+    } };
+  },
+  vista() { // the land itself: the rock arch in Wadi Rum, elsewhere the best crest, against the low sun
+    let h = hourFor(7, true); const sun = sunSide(h), V = VILLAGE, cs = (V.s0 + V.s1) / 2, cq = (V.q0 + V.q1) / 2; let T0 = null, D = 34, H = 9;
+    if (PL.build === buildRum && rumArch) { T0 = camV(rumArch.s, groundAt(rumArch.s, rumArch.q) + 8, rumArch.q); D = 42; }
+    else {
+      let b = null;
+      for (let r = 45; r < 190; r += 9) for (let i = 0; i < 40; i++) {
+        const a = i * 0.157, s = cs + Math.sin(a) * r, q = cq + Math.cos(a) * r; if (nearTrack(s, q, 12) || wet(s, q) || plotDist(s, q) < 12) continue;
+        const g = groundAt(s, q), ps = s - sun.x * 62, pq = q - sun.z * 62; if (nearTrack(ps, pq, 2) || plotDist(ps, pq) < 4) continue;
+        const up = g - groundAt(ps, pq), behind = g - groundAt(s + sun.x * 25, q + sun.z * 25), near = groundAt(s - sun.x * 45, q - sun.z * 45) - groundAt(ps, pq); // a crest that stands clear, with open sand before it
+        const c = Math.min(up, 11) + Math.min(behind, 5) - Math.max(near, 0) * 1.5 - Math.max(up - 11, 0) - r * 0.008; if (up < 2.5 || up > 11 || (b && c <= b.c)) continue;
+        const eye = groundAt(ps, pq) + 1.6, top = Math.atan2(g - eye, 62); let open = true; // nothing higher between the lens and the sun, or beside the crest
+        for (const off of [-0.25, 0, 0.25]) for (let d = 12; d < 700 && open; d *= 1.18) {
+          const x = Math.sin(Math.atan2(sun.x, sun.z) + off), z = Math.cos(Math.atan2(sun.x, sun.z) + off);
+          if (Math.atan2(groundAt(ps + x * d, pq + z * d) - eye, d) > top + (d < 90 ? 3 : 0.5) * D2R) open = false;
+        }
+        if (open) b = { c, s, q, g, up };
+      }
+      if (!b || b.c < 1.5) return null;
+      T0 = camV(b.s, b.g - 1.5, b.q); H = 1.5; D = 62; h = hourFor(Math.atan2(b.up - 1.6, 62) / D2R + 1.2, true); // the sun just over it
+    }
+    const side = camV(sun.z, 0, -sun.x), arch = H > 5, dir = arch ? camV(-Math.sin(rumArch.yaw), 0, -Math.cos(rumArch.yaw)) : sun; // the arch square on
+    if (arch) side.set(dir.z, 0, -dir.x);
+    return { dur: 8, hour: [h, h + 0.05], look: 'gold', coc: 0.003, rays: 1.2, sway: 0.2, box: 45, at: (u) => {
+      const p = T0.clone().addScaledVector(dir, -lerp(D, D * 0.8, u)).addScaledVector(side, lerp(-9, 5, u)); p.y = smoothGround(p.x, p.z, 4) + lerp(1.2, 3, u);
+      return { p, l: T0.clone().add(camV(0, arch ? -1 : 1.5, 0)), f: T0, w: 50 };
+    } };
+  },
+  home() { // to the door of the busiest home as the sun goes
+    const t = busyOrder[0] || homes[0]; if (!t) return null; const h = hourFor(4, true);
+    let best = null;
+    for (const off of [0.35, -0.35, 0.1, -0.1, 0.65, -0.65]) {
+      const a = t.rot + off, q0 = onGround(t.cx + Math.sin(a) * 21, t.cz + Math.cos(a) * 21, 1.6), c = (plotDist(q0.x, q0.z) < 0.5 ? 3 : 0) + (sightClear(q0, camV(t.cx, t.y + 1.4, t.cz), t.dep * 0.5 + 3) ? 0 : 4) + Math.abs(off);
+      if (!best || c < best.c) best = { c, a };
+    }
+    return { dur: 8, hour: [h, h + 0.02], look: 'gold', coc: 0.006, rays: 0.8, sway: 0.5, box: 16, at: (u) => {
+      const r = lerp(20, 11, easeInOut(u)), a = best.a + lerp(0.12, -0.05, u), s = t.cx + Math.sin(a) * r, q = t.cz + Math.cos(a) * r;
+      return { p: camV(s, smoothGround(s, q, 1.5) + lerp(2.2, 1.3, u), q), l: camV(t.cx, t.y + t.top * 0.42, t.cz), f: camV(t.cx + Math.sin(t.rot) * 3, t.y + 1, t.cz + Math.cos(t.rot) * 3), w: 44 };
+    } };
+  },
+  sheikh() { // one of them at work, close, the focus finding his face
+    const h = hourFor(2.5, true), rank = { working: 0, waiting: 1, celebrating: 2 }; let best = null;
+    for (const b of bots) {
+      if (isDown(b)) continue;
+      const hp = campGroup.worldToLocal(b.head.getWorldPosition(new THREE.Vector3())), y = b.home.rot + b.root.rotation.y;
+      for (const off of [0.5, -0.5, 0.25, -0.25, 0.8, -0.8]) {
+        const p = hp.clone().add(camV(Math.sin(y + off) * 2.7, 0.05, Math.cos(y + off) * 2.7)), c = (rank[b.status] ?? 3) + Math.abs(off) * 0.5 + (sightClear(p, hp, 0.45) ? 0 : 10);
+        if (!best || c < best.c) best = { c, b, off, y, hp };
+      }
+    }
+    if (!best) return null;
+    const { b, off, y } = best, hp = best.hp.clone(), v = new THREE.Vector3();
+    return { dur: 8, hour: [h, h + 0.01], look: 'gold', coc: 0.03, rays: 0, sway: 0.7, box: 6, at: (u, t, dt) => {
+      campGroup.worldToLocal(b.head.getWorldPosition(v)); hp.lerp(v, Math.min(1, dt * 2.5));
+      const a = y + off + lerp(0.08, -0.08, u), r = lerp(2.7, 2.0, easeInOut(u)), e = camV(Math.sin(a), 0, Math.cos(a)), side = camV(e.z, 0, -e.x), pull = easeInOut(clamp((t - 0.6) / 1.6, 0, 1));
+      const p = hp.clone().addScaledVector(e, r); p.y += 0.04;
+      return { p, l: hp.clone().addScaledVector(side, 0.16).add(camV(0, -0.12, 0)), f: p.clone().lerp(hp, lerp(0.3, 0.94, pull)), w: 32 };
+    } };
+  },
+  dusk() { // lamps and fires in the blue hour
+    const t = busyOrder[0] || homes[0]; if (!t) return null; const h = hourFor(-4.2, true); let best = null;
+    for (const off of [0.45, -0.45, 0.6, -0.6, 0.25, -0.25]) {
+      const a = t.rot + off, p = onGround(t.cx + Math.sin(a) * 12, t.cz + Math.cos(a) * 12, 0.8), c = (sightClear(p, camV(t.cx, t.y + 1.2, t.cz), t.dep * 0.5 + 3) ? 0 : 5) - Math.abs(off) * 0.4;
+      if (!best || c < best.c) best = { c, a };
+    }
+    return { dur: 8, hour: [h, h + 0.03], look: 'dusk', coc: 0.008, rays: 0, sway: 0.4, box: 14, at: (u) => {
+      const a = best.a + lerp(0.16, -0.16, u), r = lerp(11, 14, u), s = t.cx + Math.sin(a) * r, q = t.cz + Math.cos(a) * r;
+      return { p: camV(s, smoothGround(s, q, 1.5) + lerp(0.7, 1.5, u), q), l: camV(t.cx, t.y + t.top * 0.4, t.cz), f: camV(t.cx + Math.sin(t.rot) * 3, t.y + 0.8, t.cz + Math.cos(t.rot) * 3), w: 48 };
+    } };
+  },
+  moon() { // the long lens on the moon; the film ends here
+    const v = moonriseShot(); if (!v) return null;
+    const p = campGroup.worldToLocal(v.pos.clone()), l = campGroup.worldToLocal(v.tgt.clone()), D = p.distanceTo(l);
+    if (sunAt(v.time).el > -4 * D2R) { // where the ground is low the moon is up before dark: wait for the night, and tilt from the camp up to it
+      const h = hourFor(-7.5, true), az = sunAt(h).az + Math.PI + 0.15, d = new THREE.Vector3();
+      return { dur: 11, hour: [h, h + 0.08], look: 'night', coc: 0, rays: 0, sway: 0.15, box: 60, at: (u) => {
+        const e = easeInOut(clamp(u * 1.5, 0, 1)); dirFrom(lerp(1.5, 12.5, e) * D2R, az, d);
+        return { p, l: p.clone().addScaledVector(toCampDir(d), 200), f: l, w: lerp(46, 38, e) };
+      } };
+    }
+    return { dur: 11, hour: [v.time - 0.03, v.time + 0.05], look: 'night', coc: 0, rays: 0, sway: 0.06, box: 60, at: (u) => ({ p, l: l.clone().add(camV(0, D * Math.tan(lerp(0.3, 1.5, easeInOut(u)) * D2R), 0)), f: l, w: 13 }) };
+  },
+};
+const FILM_CUT = ['dawn', 'glide', 'caravan', 'race', 'vista', 'home', 'sheikh', 'dusk', 'moon'];
+
+function filmSize(on) { // the lens needs the scene's depth, which the everyday picture does without
+  composer.reset(new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType, samples: 4, ...(on ? { depthTexture: new THREE.DepthTexture(4, 4) } : {}) }));
+  if (on) composer.renderTarget2.depthTexture = new THREE.DepthTexture(4, 4); // a cloned one shares its memory with the first, and each pass would overwrite the scene's
+  filmPass.enabled = on;
+  setRenderScale(renderScale);
+  if (!on) { sceneDepth = null; filmPass.rt.dispose(); }
+}
+const viewW = () => (film && film.size ? film.size[0] : innerWidth), viewH = () => (film && film.size ? film.size[1] : innerHeight);
+function startFilm(opts = {}) {
+  if (film || placeBusy || !homes.length) return false;
+  film = { names: opts.only || FILM_CUT, i: -1, t: 0, all: 0, shot: null, size: opts.size || null, over: false, onEnd: opts.onEnd || null,
+    keep: { pos: camera.position.clone(), tgt: controls.target.clone(), fov: camera.fov, h: timeTween ? ((timeTween.to % 24) + 24) % 24 : timeH, rs: renderScale } };
+  if (camTween) { film.keep.pos = camTween.p1; film.keep.tgt = camTween.t1; film.keep.fov = camTween.f1; controls.maxPolarAngle = camTween.polar; }
+  camTween = null; timeTween = null; cycling = false; updateCycleBtn();
+  controls.enabled = false;
+  document.body.classList.add('film');
+  if (film.size) { renderScale = 1; camera.aspect = film.size[0] / film.size[1]; }
+  filmSize(true);
+  nextShot();
+  return !!film;
+}
+function nextShot() {
+  while (++film.i < film.names.length) {
+    const h = timeH; let s = null;
+    try { s = FILM_SHOTS[film.names[film.i]](); } catch (e) { console.warn('film: skipped', film.names[film.i], e); }
+    timeH = h;
+    if (!s) continue;
+    film.shot = s; film.t = 0; film.name = film.names[film.i]; film.last = !film.names.slice(film.i + 1).length;
+    timeH = s.hour[0]; applyTime(); lastEnv = -1e9; // a cut: the light is there at once
+    return;
+  }
+  endFilm(true);
+}
+function endFilm(done) {
+  if (!film) return;
+  const f = film; film = null;
+  document.body.classList.remove('film');
+  if (filmCv) filmCv.getContext('2d').clearRect(0, 0, filmCv.width, filmCv.height);
+  camera.up.set(0, 1, 0); camera.aspect = innerWidth / innerHeight; camera.fov = f.keep.fov; camera.updateProjectionMatrix();
+  camera.position.copy(f.keep.pos); controls.target.copy(f.keep.tgt); controls.enabled = true; controls.update();
+  timeH = f.keep.h; timeChanged = true; lastEnv = -1e9;
+  renderScale = f.keep.rs; filmSize(false);
+  Object.assign(grade.uniforms.uFilm, { value: 0 }); grade.uniforms.uBars.value.set(0, 0); grade.uniforms.uFade.value = 1;
+  grade.uniforms.uRes.value.set(innerWidth, innerHeight);
+  if (f.onEnd) f.onEnd(done);
+}
+const filmA = new THREE.Vector3(), filmB = new THREE.Vector3();
+function filmFrame(dt) { // the camera, the lens and the grade for this frame; false once the film is over
+  film.t += dt; film.all += dt;
+  if (film.t >= film.shot.dur) { nextShot(); if (!film) return false; }
+  const S = film.shot, u = clamp(film.t / S.dur, 0, 1), W = viewW(), H = viewH(), asp = W / H;
+  const fr = asp < 1.25 ? 1.25 : FILM_ASPECT; // on a phone held upright, a taller frame
+  const c = S.at(u, film.t, dt), k = S.sway * 0.0035, w2 = Math.tan((c.w * D2R) / 2);
+  timeH = lerp(S.hour[0], S.hour[1], u); timeChanged = true;
+  camera.position.copy(campToWorld(c.p.x, c.p.y, c.p.z));
+  camera.position.y = Math.max(camera.position.y, duneHeight(camera.position.x, camera.position.z) + 0.35);
+  controls.target.copy(campToWorld(c.f.x, c.f.y, c.f.z)); // the shadows and the ambient occlusion centre on the subject
+  camera.fov = (2 * Math.atan(w2 / Math.min(asp, FILM_ASPECT))) / D2R; camera.updateProjectionMatrix();
+  camera.up.set(0, 1, 0); camera.lookAt(campToWorld(c.l.x, c.l.y, c.l.z));
+  camera.rotateY(k * sn(film.all * 0.55, 3.1) + k * 0.35 * sn(film.all * 1.7, 8.2)); camera.rotateX(k * sn(film.all * 0.6, 12.4) + k * 0.35 * sn(film.all * 1.9, 5.5)); // a held camera is never quite still
+  camera.updateMatrixWorld();
+  const L = filmPass.m.uniforms;
+  L.uNear.value = camera.near; L.uFar.value = camera.far; L.uCoc.value = S.coc;
+  L.uFocus.value = Math.max(0.2, -filmA.copy(controls.target).applyMatrix4(camera.matrixWorldInverse).z);
+  const sun = filmB.copy(sunDir).multiplyScalar(1000).add(camera.position), front = -filmA.copy(sun).applyMatrix4(camera.matrixWorldInverse).z / 1000;
+  sun.project(camera); L.uSun.value.set(sun.x * 0.5 + 0.5, sun.y * 0.5 + 0.5);
+  const off = Math.max(Math.abs(sun.x), Math.abs(sun.y));
+  L.uRays.value = S.rays * smooth(0.1, 0.4, front) * smooth(2.2, 1.0, off) * smooth(-2, 1, sunDir.y / D2R) * 0.55;
+  L.uRayCol.value.copy(U.uSunGlow.value).lerp(tmpC.set('#ffe2b0'), 0.5);
+  const G = grade.uniforms, K = FILM_LOOKS[S.look];
+  G.uFilm.value = 1; G.uLo.value.set(...K[0]); G.uHi.value.set(...K[1]); G.uSat.value = K[2]; G.uCon.value = K[3]; G.uExp.value = K[4];
+  G.uBars.value.set(0, asp < fr ? (1 - asp / fr) / 2 : 0); G.uRes.value.set(W, H);
+  const first = film.i === 0 || film.all === film.t;
+  G.uFade.value = (first ? smooth(0, 1.6, film.t) : 1) * (film.last ? 1 - smooth(S.dur - 2, S.dur - 0.15, film.t) : 1);
+  film.titles = { bars: G.uBars.value.y, title: first && film.name === 'dawn' ? smooth(2, 3.6, film.t) * (1 - smooth(7, 8.6, film.t)) : 0,
+    end: film.last && film.name === 'moon' ? smooth(3.5, 5, film.t) * (1 - smooth(S.dur - 1.6, S.dur - 0.4, film.t)) : 0 };
+  return true;
+}
+function drawTitles(g, w, h) { // the title and the end card, on the screen or into the recording
+  const T0 = film && film.titles; if (!T0) return;
+  const fh = h * (1 - 2 * T0.bars), k = Math.min(fh, w / 1.6), cy = h / 2;
+  g.save(); g.textAlign = 'center'; g.textBaseline = 'middle'; g.shadowColor = 'rgba(50,20,5,.75)'; g.shadowBlur = k * 0.035;
+  const line = (txt, y, px, sp, a, font = 'Marcellus, "Times New Roman", serif') => {
+    g.globalAlpha = a; g.fillStyle = '#fff6e6'; g.font = `${px}px ${font}`;
+    if ('letterSpacing' in g) g.letterSpacing = `${sp * px}px`;
+    g.fillText(txt, w / 2 + (sp * px) / 2, y);
+  };
+  if (T0.title > 0.002) { line('DESERT COLONY', cy - k * 0.03, k * 0.105, 0.34, T0.title); line(PL.label.toUpperCase(), cy + k * 0.1, k * 0.038, 0.5, T0.title); }
+  if (T0.end > 0.002) {
+    const n = (colony && colony.counts && colony.counts.sessions) || bots.length, m = homes.length;
+    line(`${m} ${m === 1 ? 'home' : 'homes'}, ${n} ${n === 1 ? 'session' : 'sessions'}`.toUpperCase(), cy + fh * 0.26, k * 0.042, 0.4, T0.end);
+    line('EVERY HOME A REPO, EVERY SHEIKH AN AGENT', cy + fh * 0.345, k * 0.022, 0.35, T0.end * 0.8);
+  }
+  g.restore();
+}
+function drawFilmOverlay() {
+  if (film.size) return;
+  const p = Math.min(devicePixelRatio || 1, 2), w = Math.round(innerWidth * p), h = Math.round(innerHeight * p), g = filmCv.getContext('2d');
+  if (filmCv.width !== w || filmCv.height !== h) { filmCv.width = w; filmCv.height = h; }
+  g.clearRect(0, 0, w, h); drawTitles(g, w, h);
+}
+
+// ---- recording: every frame drawn in full and in turn, however long it takes, then written out as an MP4
+async function recordFilm() {
+  if (film || recBusy) return;
+  const [w, h] = [1920, 804], msg = $('recMsg');
+  let cfg = null;
+  if (window.VideoEncoder) for (const codec of ['avc1.640032', 'avc1.4d0032', 'avc1.420032']) {
+    const c = { codec, width: w, height: h, bitrate: 10e6, framerate: FILM_FPS, avc: { format: 'avc' } };
+    try { if ((await VideoEncoder.isConfigSupported(c)).supported) { cfg = c; break; } } catch (e) { /* try the next */ }
+  }
+  if (!cfg) { toast('This browser can’t record video. Chrome or Safari can.'); return; }
+  recBusy = true; recStop = false;
+  const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+  const g = cv.getContext('2d'), chunks = []; let avcC = null, err = null, finished = false;
+  const enc = new VideoEncoder({ error: (e) => { err = e; }, output: (c, meta) => {
+    if (meta && meta.decoderConfig && meta.decoderConfig.description) { const d = meta.decoderConfig.description; avcC = ArrayBuffer.isView(d) ? new Uint8Array(d.buffer, d.byteOffset, d.byteLength).slice() : new Uint8Array(d.slice(0)); }
+    const data = new Uint8Array(c.byteLength); c.copyTo(data); chunks.push({ data, key: c.type === 'key', n: Math.round((c.timestamp * FILM_FPS) / 1e6) });
+  } });
+  enc.configure(cfg);
+  const ch = new MessageChannel(), breathe = () => new Promise((r) => { ch.port1.onmessage = r; ch.port2.postMessage(0); }); // timers are held to one a second in a hidden tab, messages aren't
+  try { await document.fonts.load('40px Marcellus'); } catch (e) { /* the fallback serif then */ }
+  capHold = true; lastFrame = performance.now();
+  document.body.classList.add('recording');
+  try {
+    if (!startFilm({ size: [w, h], only: recordFilm.only, onEnd: (ok) => { finished = ok; } })) throw new Error('the film could not start');
+    const total = Math.ceil(film.names.length * 8.6 * FILM_FPS);
+    for (let n = 0; film && !err; n++) {
+      if (recStop) { endFilm(false); break; }
+      frame(lastFrame + 1000 / FILM_FPS, true);
+      if (!film) break;
+      g.drawImage(renderer.domElement, 0, 0, w, h); drawTitles(g, w, h);
+      const f = new VideoFrame(cv, { timestamp: Math.round((n * 1e6) / FILM_FPS), duration: Math.round(1e6 / FILM_FPS) });
+      enc.encode(f, { keyFrame: n % (FILM_FPS * 2) === 0 }); f.close();
+      if (n % 6 === 0) msg.textContent = `Recording the film: ${Math.min(99, Math.round((n / total) * 100))}%`;
+      do await breathe(); while (enc.encodeQueueSize > 4 && !err);
+    }
+    if (err) throw err;
+    if (finished) {
+      msg.textContent = 'Finishing the video';
+      await enc.flush();
+      if (err) throw err;
+      const blob = new Blob(mp4Parts(chunks, avcC, w, h, FILM_FPS), { type: 'video/mp4' });
+      recordFilm.blob = blob;
+      if (!recordFilm.quiet) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `desert-colony-${placeKey}.mp4`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); }
+      toast(`Film saved (${(blob.size / 1048576).toFixed(0)} MB)`);
+    }
+  } catch (e) { console.error(e); if (film) endFilm(false); toast('The recording stopped: ' + (e.message || e)); }
+  finally {
+    if (enc.state !== 'closed') enc.close();
+    ch.port1.close();
+    document.body.classList.remove('recording');
+    recBusy = false; capHold = false; lastFrame = performance.now(); lastEnv = -1e9;
+  }
+}
+let recBusy = false, recStop = false;
+// The smallest MP4 that plays everywhere: one H.264 track, its index, then the frames
+function mp4Parts(chunks, avcC, w, h, fps) {
+  const cat = (...a) => { let n = 0; for (const x of a) n += x.length; const o = new Uint8Array(n); n = 0; for (const x of a) { o.set(x, n); n += x.length; } return o; };
+  const u32 = (...v) => { const o = new Uint8Array(v.length * 4), d = new DataView(o.buffer); v.forEach((x, i) => d.setUint32(i * 4, x >>> 0)); return o; };
+  const u16 = (...v) => { const o = new Uint8Array(v.length * 2), d = new DataView(o.buffer); v.forEach((x, i) => d.setUint16(i * 2, x)); return o; };
+  const str = (s) => Uint8Array.from(s, (c) => c.charCodeAt(0)), box = (t, ...b) => { const d = cat(...b); return cat(u32(d.length + 8), str(t), d); };
+  const mat3 = u32(0x10000, 0, 0, 0, 0x10000, 0, 0, 0, 0x40000000), ts = fps * 512, dur = chunks.length * 512, ms = Math.round((chunks.length * 1000) / fps);
+  const keys = []; chunks.forEach((c, i) => { if (c.key) keys.push(i + 1); });
+  const re = chunks.some((c, i) => c.n !== i); // frames stored out of showing order (B-frames) need their offsets
+  const avc1 = box('avc1', new Uint8Array(6), u16(1), new Uint8Array(16), u16(w, h), u32(0x480000, 0x480000, 0), u16(1), new Uint8Array(32), u16(24, 0xffff), box('avcC', avcC),
+    box('colr', str('nclx'), u16(1, 1, 1), new Uint8Array([0])));
+  const moov = (at) => box('moov',
+    box('mvhd', u32(0, 0, 0, 1000, ms, 0x10000), u16(0x100, 0), u32(0, 0), mat3, new Uint8Array(24), u32(2)),
+    box('trak', box('tkhd', u32(3, 0, 0, 1, 0, ms, 0, 0), u16(0, 0, 0, 0), mat3, u32(w * 65536, h * 65536)),
+      box('mdia', box('mdhd', u32(0, 0, 0, ts, dur), u16(0x55c4, 0)), box('hdlr', u32(0, 0), str('vide'), u32(0, 0, 0), str('Video\0')),
+        box('minf', box('vmhd', u32(1, 0, 0)), box('dinf', box('dref', u32(0, 1), box('url ', u32(1)))),
+          box('stbl', box('stsd', u32(0, 1), avc1), box('stts', u32(0, 1, chunks.length, 512)),
+            ...(re ? [box('ctts', u32(0x1000000, chunks.length), u32(...chunks.flatMap((c, i) => [1, (c.n - i) * 512])))] : []),
+            box('stss', u32(0, keys.length, ...keys)), box('stsc', u32(0, 1, 1, chunks.length, 1)),
+            box('stsz', u32(0, 0, chunks.length, ...chunks.map((c) => c.data.length))), box('stco', u32(0, 1, at)))))));
+  const ftyp = box('ftyp', str('isom'), u32(512), str('isomiso2avc1mp41')); let n = 0; for (const c of chunks) n += c.data.length;
+  return [ftyp, moov(ftyp.length + moov(0).length + 8), u32(n + 8), str('mdat'), ...chunks.map((c) => c.data)];
 }
 
 // The point lights stay in the scene as holders of position, colour and flicker, hidden from three.js
@@ -5629,10 +6068,11 @@ function cullDetail() {
 let renderScale = 1, frameAcc = 0, frameN = 0, frameMin = 1, lastRescale = 0, gtaoOK = true, frameNo = 0;
 function setRenderScale(k) {
   renderScale = k;
-  const p = dpr * k;
+  const p = film && film.size ? 1 : dpr * k;
   renderer.setPixelRatio(p); composer.setPixelRatio(p);
-  renderer.setSize(innerWidth, innerHeight, false); composer.setSize(innerWidth, innerHeight);
-  gtao.setSize(Math.round(innerWidth * p * 0.5), Math.round(innerHeight * p * 0.5));
+  const w = viewW(), h = viewH();
+  renderer.setSize(w, h, false); composer.setSize(w, h);
+  gtao.setSize(Math.round(w * p * 0.5), Math.round(h * p * 0.5));
   U.uPixelRatio.value = p;
 }
 
@@ -5654,6 +6094,7 @@ function frame(now, viaTimer) {
     if (u >= 1) timeTween = null;
   }
   if (cycling) { timeH = (timeH + dt * 0.32) % 24; timeChanged = true; }
+  if (film) filmFrame(dt);
   if (timeChanged) { applyTime(); $('time').value = String(timeH); timeChanged = false; }
   if (envDirty && now - lastEnv > 140) { regenEnv(); envDirty = false; lastEnv = now; }
   for (const b of bots) updateBot(b, dt);
@@ -5665,14 +6106,15 @@ function frame(now, viaTimer) {
   if (fireGlow) fireGlow.intensity = fireGlow.userData.base * (0.84 + 0.16 * sn(T * 7.3, 2.1));
   for (const f of flames) { const k = 0.8 + 0.28 * sn(T * 9.3 + f.ph, 0.5); f.sp.scale.set(f.w * (0.92 + 0.12 * k), f.h * k, 1); }
   for (let i = 0; i < homeLights.length; i++) { const L = homeLights[i]; L.light.intensity = L.base * homeLamp * (L.flicker ? 0.78 + 0.22 * sn(T * 8.1 + i * 5.3, 0.7) : 1); }
-  if (camTween) {
+  if (film) { /* filmFrame has placed the camera */ }
+  else if (camTween) {
     const u = easeInOut(clamp((T - camTween.s) / camTween.dur, 0, 1));
     camera.position.lerpVectors(camTween.p0, camTween.p1, u);
     controls.target.lerpVectors(camTween.t0, camTween.t1, u);
     if (camTween.f0 !== camTween.f1) { camera.fov = lerp(camTween.f0, camTween.f1, u); camera.updateProjectionMatrix(); }
     if (u >= 1) { controls.maxPolarAngle = camTween.polar; camTween = null; }
   }
-  controls.update();
+  if (!film) controls.update();
   const floor = duneHeight(camera.position.x, camera.position.z) + 0.4;
   if (camera.position.y < floor) camera.position.y = floor;
   placeKeyLight();
@@ -5686,18 +6128,19 @@ function frame(now, viaTimer) {
   if (frameNo % 3 === 0) cullDetail();
   gtao.enabled = gtaoOK && camera.position.distanceTo(controls.target) < 70; // from afar the AO is invisible, and it re-draws the scene
   composer.render();
-  for (const b of bots) { // a bot's session title only makes sense close up
+  if (film) { drawFilmOverlay(); if (film.t < 0.2) cullDetail(); }
+  if (!film) for (const b of bots) { // a bot's session title only makes sense close up
     const on = camera.position.distanceTo(b.root.getWorldPosition(tmpV)) < 13;
     if (on !== b.tagOn) { b.tagOn = on; b.tag.style.display = on ? '' : 'none'; }
   }
-  for (const b of bots) updateLabels(b);
-  for (const h of homes) {
+  if (!film) for (const b of bots) updateLabels(b);
+  if (!film) for (const h of homes) {
     placeEl(h.tag, h.anchor);
     if (parseFloat(h.tag.style.top) < 70) h.tag.style.visibility = 'hidden';
     const far = camera.position.distanceTo(h.anchor) > 32;
     if (far !== h.far) { h.far = far; h.tag.classList.toggle('far', far); }
   }
-  declutterTags();
+  if (!film) declutterTags();
   fpsN++; fpsT += dt;
   if (!viaTimer) { // timer frames say nothing about the GPU
     const raw = (now - (frame.prev || now)) / 1000;
@@ -5761,6 +6204,11 @@ function wireUI() {
     goView(btn.dataset.view);
     window.brainstorm?.send({ type: 'view', value: btn.dataset.view });
   }));
+  $('filmBtn').addEventListener('click', () => { ensureAudio(); startFilm(); });
+  $('recBtn').addEventListener('click', recordFilm);
+  $('film').addEventListener('click', () => { if (!recBusy) endFilm(false); });
+  $('recStop').addEventListener('click', (e) => { e.stopPropagation(); recStop = true; });
+  addEventListener('keydown', (e) => { if (e.key === 'Escape') { if (recBusy) recStop = true; else endFilm(false); } });
   $('hideBtn').addEventListener('click', () => $('panel').classList.add('hidden'));
   $('showBtn').addEventListener('click', () => $('panel').classList.remove('hidden'));
 }
